@@ -16,6 +16,9 @@ const show = Object.assign(new Sequence(scenes.length,Object.values(palettes)),{
   time:0,age:2,glow:1,motion:1,sensitivity:1,psychedelia:1,mirror:new Mirrors()
 });
 const sound = new Sound($('#music'));
+show.colorMode='mood';
+show.palette=paletteNames.indexOf('Tidal');
+show.colors=palettes.Tidal.map(stop=>stop.slice());
 let menu = '', idleTimer, noticeTimer, render;
 function notice(text) {
   $('#notice').textContent = text;
@@ -57,7 +60,13 @@ function updateSelections() {
   $('#scene span').textContent = scenes[show.scene];
   $('#scene use').setAttribute('href','#'+scenes[show.scene].toLowerCase());
   all('#scenes button').forEach((b,k) => b.setAttribute('aria-pressed',k===show.scene));
-  all('#palettes button').forEach((b,k)=>b.setAttribute('aria-pressed',k===show.palette));
+  const selected=show.colorMode==='mood' ? 0 : show.colorMode==='shuffle' ? 1 : show.palette+2;
+  all('#palettes button').forEach((b,k)=>b.setAttribute('aria-pressed',k===selected));
+  const name=paletteNames[show.palette];
+  $('#palettes h2').textContent='Color palette · '+name;
+  $('#colors').title='Color palette · '+name+' (P)';
+  const swatch=show.palettes[show.palette].map(rgb);
+  $('#colors span').style.background='linear-gradient(135deg,'+swatch.join(',')+')';
 }
 function scene(i) {
   show.sceneBag = new Shuffle();
@@ -68,14 +77,18 @@ function scene(i) {
 }
 function palette(i) {
   show.paletteBag = new Shuffle();
-  show.transition(show.scene,i%paletteNames.length);
-  show.restart();
+  show.colorMode=i===-2 ? 'mood' : i===-1 ? 'shuffle' : 'manual';
+  if (i>=0) show.changePalette(i%paletteNames.length,show.period*2);
+  else if (i===-2) show.mood.cooldown=0;
+  else show.changePalette(show.nextPalette(),show.period*2);
   updateSelections();
   openMenu();
 }
 choices('#scenes',scenes,name => '<svg class="accent"><use href="#'+name.toLowerCase()+'"/></svg>',scene);
-choices('#palettes',paletteNames,name => '<span class="swatch">'+palettes[name].map(color =>
-  '<i style="background:rgb('+color.map(c=>Math.round(255*Math.sqrt(c))).join(',')+')"></i>').join('')+'</span>',palette);
+function rgb(color) { return 'rgb('+color.map(c=>Math.round(255*Math.sqrt(c))).join(',')+')'; }
+choices('#palettes',['Follow music','Shuffle',...paletteNames],name => palettes[name] ?
+  '<span class="swatch">'+palettes[name].map(color=>'<i style="background:'+rgb(color)+'"></i>').join('')+'</span>' :
+  '<svg class="accent"><use href="#'+(name==='Shuffle'?'rush':'signal')+'"/></svg>',i=>palette(i-2));
 updateSelections();
 $('#prev').onclick = () => scene(show.scene-1);
 $('#next').onclick = () => scene(show.scene+1);
@@ -124,6 +137,7 @@ $('#reset').onclick = () => {
   show.mirror = new Mirrors();
   $('#mirror').textContent = 'Auto';
   shuffle(true,8);
+  palette(-2);
 };
 async function fullscreen() {
   try {
@@ -139,7 +153,10 @@ document.onfullscreenchange = () => {
 };
 const bars = Array.from({length:8},() => $('#meter').appendChild(document.createElement('i')));
 sound.changed = () => {
-  if (sound.mode!=='idle') show.dynamics=new Dynamics();
+  if (sound.mode!=='idle') {
+    show.dynamics=new Dynamics();
+    show.mood=new Mood();
+  }
   $('#stop').hidden = sound.mode==='idle';
   $('#demo').hidden = sound.mode!=='idle';
   $('#track').textContent = sound.title || '';
@@ -212,7 +229,16 @@ function animate(now) {
   last = now;
   if (!show.paused) {
     const beat = sound.update(dt);
-    if (show.advance(dt,beat,sound.levels)) updateSelections();
+    let changed=show.advance(dt,beat,sound.levels);
+    if (sound.mode!=='idle') {
+      const mood=show.mood.advance(dt,beat,sound.levels,show.dynamics);
+      if (show.colorMode==='mood' && mood && mood!==paletteNames[show.palette]) {
+        show.changePalette(paletteNames.indexOf(mood),show.dynamics.burst>.6 ? .32 : Math.max(1.2,show.period*3));
+        show.mood.cooldown=2.8;
+        changed=true;
+      }
+    }
+    if (changed) updateSelections();
     show.mirror.advance(dt,beat,show.holdMirrors);
     show.age = beat ? 0 : show.age + dt;
     const d=show.dynamics;

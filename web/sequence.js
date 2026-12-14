@@ -25,7 +25,44 @@ class Shuffle {
 
 // Keep these groups aligned with the scene and palette order.
 const families = [0,1,2,0,3,2,4,3,0,1,1,0,4,2,3,1];
-const warmth = [0,1,2,2,1];
+const warmth = [0,1,2,2,1,1,2];
+
+// Average the balance across a phrase so individual notes don't change the grade.
+class Mood {
+  bass=0;
+  brightness=0;
+  energy=0;
+  pace=0;
+  candidate='';
+  held=0;
+  cooldown=0;
+
+  advance(dt,beat,levels,dynamics) {
+    const [sub,low,body,mid,high,air]=levels;
+    const total=sub+low+body+mid+high+air;
+    const a=1-Math.exp(-dt/.85);
+    const audible=total>.0004;
+    this.bass+=a*((audible ? (sub+.65*low)/total : 0)-this.bass);
+    this.brightness+=a*((audible ? (high+air+.28*mid)/total : 0)-this.brightness);
+    this.energy+=a*((audible ? dynamics.intensity : 0)-this.energy);
+    this.pace=this.pace*Math.exp(-dt/1.5)+(beat ? 1/1.5 : 0);
+    this.cooldown=Math.max(0,this.cooldown-dt);
+    const drop=dynamics.burst>.6;
+    const next=drop ? 'Ember'
+      : this.energy<.24 ? 'Midnight'
+      : this.brightness>.35 ? 'Glacier'
+      : this.bass>.42 && this.energy>.67 ? 'Ember'
+      : this.bass>.34 ? 'Orchid'
+      : this.pace>1.8 && this.energy>.52 ? 'Honey'
+      : this.brightness>.16 || this.energy<.43 ? 'Tidal' : 'Honey';
+    if (next!==this.candidate) {
+      this.candidate=next;
+      this.held=0;
+    }
+    this.held+=dt;
+    if (drop || (!this.cooldown && this.held>.85 && (beat || next==='Midnight' || this.held>1.45))) return next;
+  }
+}
 
 class SectionDetector {
   baseline = new Float32Array(6);
@@ -115,6 +152,9 @@ class Dynamics {
 
 class Sequence {
   dynamics=new Dynamics();
+  mood=new Mood();
+  colorMode='shuffle';
+  colorProgress=1;
   sections = new SectionDetector();
   scene = 0;
   palette = 0;
@@ -142,14 +182,29 @@ class Sequence {
     this.anchored = false;
   }
 
-  transition(scene,palette) {
+  changePalette(palette,seconds) {
+    this.startColors=this.colors.map(stop=>stop.slice());
+    this.palette=palette;
+    this.colorDuration=seconds;
+    this.colorProgress=this.paused ? 1 : 0;
+    this.fadeColors(0);
+  }
+
+  fadeColors(dt) {
+    const u=this.colorProgress=Math.min(1,this.colorProgress+dt/this.colorDuration);
+    const amount=u*u*(3-2*u);
+    const target=this.palettes[this.palette];
+    for (let i=0;i<this.colors.length;i++) for (let j=0;j<3;j++)
+      this.colors[i][j]=this.startColors[i][j]*(1-amount)+target[i][j]*amount;
+  }
+
+  transition(scene,palette,seconds=this.period*2) {
     // Start from the current mix, even if a manual choice interrupts a fade.
     this.startWeights = this.weights.slice();
-    this.startColors = this.colors.map(stop => stop.slice());
     this.scene = scene;
-    this.palette = palette;
+    if (palette!==this.palette) this.changePalette(palette,seconds);
     this.progress = this.paused ? 1 : 0;
-    this.duration = this.period*2;
+    this.duration = seconds;
     this.fade(0);
   }
 
@@ -159,20 +214,21 @@ class Sequence {
     const mix = (a,b) => a*(1-amount)+b*amount;
     for (let i=0;i<this.weights.length;i++)
       this.weights[i] = mix(this.startWeights[i],i===this.scene ? 1 : 0);
-    const target = this.palettes[this.palette];
-    for (let i=0;i<this.colors.length;i++) for (let j=0;j<3;j++)
-      this.colors[i][j] = mix(this.startColors[i][j],target[i][j]);
+  }
+
+  nextPalette(groups) {
+    return this.colorMode==='shuffle' ? this.paletteBag.pick(this.palette,this.palettes.length,groups) : this.palette;
   }
 
   advance(dt,beat,levels) {
     if (this.paused) return false;
     if (levels) this.dynamics.advance(levels,dt);
+    if (this.colorProgress<1) this.fadeColors(dt);
     if (this.progress<1) this.fade(dt);
     this.sinceBeat += dt;
     if (levels && this.sections.advance(levels,beat,dt) && this.cycle) {
       this.transition(this.sceneBag.pick(this.scene,this.weights.length,families),
-                      this.paletteBag.pick(this.palette,this.palettes.length,warmth));
-      this.duration=Math.max(.18,Math.min(.42,this.period*.65));
+                      this.nextPalette(warmth),Math.max(.18,Math.min(.42,this.period*.65)));
       this.restart();
       this.anchored=true;
       if (this.mirror?.mode===0) {
@@ -196,8 +252,7 @@ class Sequence {
     if (!this.anchored) { this.anchored = true; return false; }
     if (++this.count < this.interval) return false;
     this.count = 0;
-    this.transition(this.sceneBag.pick(this.scene,this.weights.length),
-                    this.paletteBag.pick(this.palette,this.palettes.length));
+    this.transition(this.sceneBag.pick(this.scene,this.weights.length),this.nextPalette());
     return true;
   }
 

@@ -18,8 +18,7 @@ function fallback(canvas) {
       const v=i*4/256, j=Math.floor(v);
       return [0,1,2].map(c=>{
         const base=show.colors[j][c]*(1-v+j)+show.colors[j+1][c]*(v-j);
-        const hue=.5+.5*cos(i*PI/128+t*.5-c*2.0944);
-        return 255*(base+show.psychedelia*hue*hue)/(1+show.psychedelia);
+        return 255*Math.sqrt(base);
       });
     });
     for(let i=0;i<width*height;i++){
@@ -116,16 +115,9 @@ function fallback(canvas) {
     const gradient = ctx.createLinearGradient(0,0,w,0);
     show.colors.forEach((c,i) =>
       gradient.addColorStop(i/4,'rgb('+c.map(v=>Math.round(Math.sqrt(v)*255)).join(',')+')'));
-    const [red,green,blue] = show.colors[0];
-    const hueOffset = Math.atan2(1.732*(green-blue),2*red-green-blue)*180/PI;
     const time = show.time;
     const d=show.dynamics, burst=d.burst*show.sensitivity;
     const fx = show.psychedelia*Math.min(1.35,.16+1.18*d.intensity+.44*burst);
-    const rainbow = ctx.createLinearGradient(0,0,w,h*.35);
-    for (let i=0;i<=20;i++) {
-      const hue = time*30 + i*37 + hueOffset + 38*sin(i*.56+time);
-      rainbow.addColorStop(i/20,'hsl('+hue+' 100% 55%)');
-    }
     const g = show.sensitivity*d.drive;
     const pulse = s.kick*g, bass = s.bass*g;
     ctx.globalAlpha = 1;
@@ -133,7 +125,7 @@ function fallback(canvas) {
     ctx.fillStyle='#070812';
     ctx.fillRect(0,0,w,h);
     ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle=fx ? rainbow : gradient;
+    ctx.fillStyle=gradient;
     for (const [x,y,z] of dust) {
       ctx.globalAlpha = z*z*(.38+.12*sin(time+x*67)+.25*g*s.treble);
       ctx.fillRect(x*w,((y+time*z*.017)%1)*h,2*z,2*z);
@@ -143,7 +135,7 @@ function fallback(canvas) {
     if (scene>=4) return procedural(scene,weight,w,h,show,s);
     const lines = scene===2 ? 720 : 108;
     for(let i=0;i<lines;i++) {
-      ctx.strokeStyle=(i%10 < fx*8) ? rainbow : gradient;
+      ctx.strokeStyle=gradient;
       const k=i/lines, phase=time*.55;
       ctx.beginPath();
       if (scene===2) {
@@ -198,8 +190,8 @@ function fallback(canvas) {
     if (burst>.01) {
       screen.globalCompositeOperation='lighter';
       screen.globalAlpha=Math.min(1,burst);
-      screen.strokeStyle=rainbow;
-      screen.shadowColor='#88ccff';
+      screen.strokeStyle=gradient;
+      screen.shadowColor='rgb('+show.colors[3].map(v=>Math.round(Math.sqrt(v)*255)).join(',')+')';
       screen.shadowBlur=h*.04;
       screen.lineWidth=h*.012;
       screen.beginPath();
