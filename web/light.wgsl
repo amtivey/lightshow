@@ -265,7 +265,7 @@ fn paint(p: vec2f) -> vec3f {
         var haze: f32 = sin(arm+.24*sin(q.x*14+frame.t)+.23*sin(q.y*18));
         var density: f32 = (.12+.77*ridge(haze,.33+.13*frame.mid))*exp(-1.8*d);
         col = pigment(.48+.48*cos(arm*.666667+d*4))*density;
-        col += vec3f(1,.65,.27)*1.7*exp(-11*d/(1+.36*frame.kick));
+        col += pigment(.94)*1.7*exp(-11*d/(1+.36*frame.kick));
         for (var j=0;j<3;j++) {
             var stars: vec2f = spin(q,phase*(.27+.13*f32(j)))*(28+f32(j)*31);
             var seed: f32 = hash(dot(floor(stars),vec2f(29.13,113.9)));
@@ -402,10 +402,6 @@ fn reflectUV(p: vec2f) -> vec2f {
     let uv = .5 + .5*p/vec2f(frame.resolution.x/frame.resolution.y,1);
     return vec2f(1) - abs(fract(uv*.5)*2 - 1);
 }
-fn spectrumColor(phase: f32) -> vec3f {
-    let wheel = saturate(abs(fract(phase + vec3f(0,.666667,.333333))*6 - 3) - 1);
-    return .003 + .997*wheel*wheel;
-}
 fn sampleLight(uv: vec2f) -> vec3f {
     let core = textureSampleLevel(source,linearClamp,uv,0.0).rgb;
     let haze = textureSampleLevel(blur,linearClamp,uv,0.0).rgb;
@@ -415,7 +411,6 @@ fn sampleLight(uv: vec2f) -> vec3f {
 fn trip(p: vec2f, mode: f32) -> vec3f {
     var q = mirrorPoint(p,mode);
     let r = length(p * vec2f(frame.resolution.x/frame.resolution.y,1));
-    let wave = sin(6*q.x - 3*q.y + frame.t*.82) + cos(7*q.y + frame.t*.57);
     let ripple = .025*sin(r*11 - frame.t*1.52) + .03*pulse(r*.6);
     q *= 1 + ripple*frame.psychedelia;
     let uv = reflectUV(q);
@@ -426,24 +421,7 @@ fn trip(p: vec2f, mode: f32) -> vec3f {
     var echo = vec2f(q.x*cos(a)-q.y*sin(a), q.x*sin(a)+q.y*cos(a));
     echo = echo*(1.39 + .11*frame.bass) + vec2f(.27*sin(.54*frame.t), .23*cos(.41*frame.t));
     let ghost = sampleLight(reflectUV(echo));
-    let tint = .079*frame.t + .45*r + .21*wave + .22*q.y + .031*frame.high;
-    let luminance = max(mainLight.r,max(mainLight.g,mainLight.b));
-    let hue = atan2(1.732*(mainLight.g - mainLight.b),
-                      2*mainLight.r - mainLight.g - mainLight.b + .000001) / tau;
-    let phase = tint + hue + .065*log2(1+4*luminance);
-    let color = spectrumColor(phase)*luminance;
-    let glowPeak = max(ghost.r,max(ghost.g,ghost.b));
-    let trails = spectrumColor(phase + .37 + .16*sin(5*r+frame.t)) * glowPeak;
-    let strength = saturate(frame.psychedelia);
-    var lights = mix(mainLight, color*1.34, .956*strength);
-    lights += trails * (.33 + .13*frame.high) * frame.psychedelia;
-
-    // Interference contours pick out a finer set of moving rings between beats.
-    let contour = wave + 1.3*sin(7*r - frame.t*.58 + wave*.82) + .42*cos(12*q.x+frame.t);
-    let lineGlow = exp2(-sq(14*sin(contour*2.2 + frame.t*.43)));
-    let mist = (.027 + .028*frame.mid) * (1 + .64*cos(3*contour));
-    lights += spectrumColor(tint + .43) * (.14*lineGlow + mist) * frame.psychedelia * frame.psychedelia;
-    return lights;
+    return mainLight + ghost*(.16 + .09*frame.high)*frame.psychedelia;
 }
 @fragment fn finalPS(i: Quad) -> @location(0) vec4f {
     let aspect = frame.resolution/frame.resolution.y;
@@ -469,7 +447,7 @@ fn trip(p: vec2f, mode: f32) -> vec3f {
     if (frame.burst>.001) {
         let angle = atan2(world.y,world.x+.00001);
         let rays = pow(abs(cos(21*angle+2*sin(8*angle+radius*4-frame.t))),16);
-        light += spectrumColor(radius*.44+angle*3/tau+frame.t*.22)*
+        light += pigment(.81+.17*cos(radius*4-frame.t))*
             (shock*(.13+.63*ridge(front,.022))+.39*frame.burst*rays*smoothstep(.06,.7,radius));
     }
     let mask = 1 - .33 * smoothstep(.25, 1.9, dot(p, p));

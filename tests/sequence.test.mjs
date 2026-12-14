@@ -7,6 +7,35 @@ const source = file => readFileSync(new URL('../web/'+file,import.meta.url),'utf
 const {Sequence,colors} = runInNewContext(source('sequence.js')+'\n'+source('gpu.js')+
   '\n({Sequence, colors:Object.values(palettes)})');
 
+test('Mood follows sustained tone and energy, with an immediate override for drops',()=>{
+  for (const [band,intensity,expected] of [[3,.09,'Midnight'],[3,.33,'Tidal'],[0,.5,'Orchid'],
+    [0,.9,'Ember'],[2,.65,'Honey'],[5,.75,'Glacier']]) {
+    const show=new Sequence(16,colors);
+    const levels=[0,0,0,0,0,0];
+    levels[band]=.05;
+    const d={intensity,burst:0};
+    let result;
+    for(let i=0;i<500;i++) result=show.mood.advance(.01,i%50===0,levels,d);
+    assert.equal(result,expected);
+    show.mood.cooldown=2;
+    assert.equal(show.mood.advance(.01,true,levels,d),undefined);
+    assert.equal(show.mood.advance(.01,true,levels,{...d,burst:.8}),'Ember');
+  }
+});
+
+test('Scene changes leave fixed colours and ongoing mood fades alone',()=>{
+  for (const mode of ['manual','mood']) {
+    const show=new Sequence(16,colors);
+    show.colorMode=mode;
+    show.changePalette(4,2);
+    show.interval=1;
+    for(let i=0;i<4;i++) show.advance(.5,true);
+    assert.notEqual(show.scene,0);
+    assert.equal(show.palette,4);
+    assert.deepEqual(show.colors,colors[4]);
+  }
+});
+
 test('Quiet sections settle, a returning bass line bursts once and regular kicks stay steady',()=>{
   const show=new Sequence(16,colors);
   show.cycle=false;
@@ -61,10 +90,10 @@ test('Scene and palette shuffle cover their lists without consecutive repeats', 
       assert.notEqual(before[0],show.scene);
       assert.notEqual(before[1],show.palette);
       if (i<16) scenes.add(show.scene);
-      if (i<5) palettes.add(show.palette);
+      if (i<colors.length) palettes.add(show.palette);
     }
     assert.equal(scenes.size,16);
-    assert.equal(palettes.size,5);
+    assert.equal(palettes.size,colors.length);
   }
 });
 
