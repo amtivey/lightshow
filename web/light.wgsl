@@ -7,7 +7,6 @@ struct Frame {
     spectrum: array<vec4f, 16>,
     psychedelia: f32, oldMirror: f32, newMirror: f32, blend: f32,
     intensity: f32, burst: f32, dropAge: f32, padding: f32,
-    contacts: array<vec4f,4>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 const tau = 6.28318530718;
@@ -449,26 +448,6 @@ fn trip(p: vec2f, mode: f32) -> vec3f {
 @fragment fn finalPS(i: Quad) -> @location(0) vec4f {
     let aspect = frame.resolution/frame.resolution.y;
     var world = (i.uv * 2 - 1)*aspect;
-    var ink = vec3f(0);
-    for (var n=0; n<4; n++) {
-        let c = frame.contacts[n];
-        if (c.z<=0) { continue; }
-        let delta = (i.uv-c.xy)*2*aspect;
-        let r = length(delta);
-        let falloff = c.z*exp2(-sq(r*2.55));
-        let twist = falloff*(2.7+.75*frame.bass+.52*sin(frame.t*2));
-        world += spin(delta,twist)*(1-.42*falloff)-delta;
-        let theta = atan2(delta.y,delta.x+.00001);
-        let spiral = sin(3*theta+twist*3+8*r-frame.t*2);
-        let dye = spectrumColor(.22*frame.t+1.3*r+c.x+c.y+.16*spiral);
-        ink += dye*falloff*(.11+.38*exp2(-sq(spiral*4))+.5*exp2(-sq(18*r)));
-        if (c.w>=0 && c.w<1.1) {
-            let dist = r-1.38*c.w;
-            let wave = exp2(-sq(dist*10))*(1-smoothstep(.05,1.1,c.w));
-            world += delta/max(r,.035)*.075*wave*sin(36*dist);
-            ink += dye*wave*(.12+.59*exp2(-sq(dist*55)));
-        }
-    }
     let radius = length(world);
     let front = radius-2.35*frame.dropAge;
     let shock = frame.burst*exp2(-sq(front*3.7));
@@ -487,7 +466,6 @@ fn trip(p: vec2f, mode: f32) -> vec3f {
         }
     }
     light *= .14 + 1.17*frame.intensity + .44*frame.burst + .5*shock;
-    light += ink*(.85+.35*frame.energy);
     if (frame.burst>.001) {
         let angle = atan2(world.y,world.x+.00001);
         let rays = pow(abs(cos(21*angle+2*sin(8*angle+radius*4-frame.t))),16);

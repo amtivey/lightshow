@@ -10,8 +10,6 @@ With Node.js installed, run `node web.mjs` and open [localhost](http://127.0.0.1
 
 Choose **Connect audio** to open a local track or share playback. For shared audio, choose a tab or screen and enable audio in the browser prompt. Available sources depend on the browser and operating system. The app stops the video track and analyses the sound locally. A Canvas 2D renderer handles browsers without WebGPU.
 
-Move the mouse to bend the pattern. Click or tap for a ripple, then hold and drag to stir the light. Up to four fingers can control separate swirls. The effect fades when you let go.
-
 Press **S** for settings, **F** for fullscreen and **A** to toggle automatic scene changes. Run `node web.mjs --pack` to generate a standalone `Luma.html`.
 
 ## Run on Windows
