@@ -233,7 +233,7 @@ class Sequence {
       this.anchored=true;
       if (this.mirror?.mode===0) {
         const radial=this.mirror.current>=4 && this.mirror.current<=7;
-        this.mirror.select(radial ? 1+Math.floor(Math.random()*3) : 4+Math.floor(Math.random()*4));
+        this.mirror.select(radial ? 1+Math.floor(Math.random()*2) : 3+Math.floor(Math.random()*4));
         this.mirror.mode=0;
       }
       return true;

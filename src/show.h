@@ -85,10 +85,13 @@ struct SectionDetector {
 };
 
 inline constexpr const wchar_t* mirrors[]{
-    L"Auto", L"Left / right", L"Top / bottom", L"Four-way", L"Triad", L"Lotus",
+    L"Auto", L"Left / right", L"Four-way", L"Triad", L"Lotus",
     L"Sixfold", L"Octagon", L"Tiles", L"Off"
 };
 inline constexpr int mirrorCount = int(std::size(mirrors));
+// Keep shader IDs stable even when the menu changes.
+inline constexpr int mirrorIds[]{0,1,3,4,5,6,7,8,9};
+static_assert(std::size(mirrorIds)==mirrorCount);
 
 struct Mirrors {
     int mode = 0, from = 6, current = 6;
@@ -98,9 +101,9 @@ struct Mirrors {
 
     void select(int choice, bool instant = false) {
         mode = (choice + mirrorCount) % mirrorCount;
-        int next = mode;
+        int next = mirrorIds[mode];
         if (!mode) {
-            do next = 1 + random() % (mirrorCount - 2); while (next == current);
+            do next = mirrorIds[1 + random() % (mirrorCount - 2)]; while (next == current);
         }
         from = current;
         current = next;
@@ -270,7 +273,7 @@ struct Show {
                 clock.anchored = true;
                 if (!mirror.mode) {
                     bool radial = mirror.current>=4 && mirror.current<=7;
-                    mirror.select(radial ? 1+rng()%3 : 4+rng()%4);
+                    mirror.select(radial ? 1+rng()%2 : 3+rng()%4);
                     mirror.mode = 0;
                 }
             }

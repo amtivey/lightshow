@@ -381,7 +381,6 @@ float2 mirrorPoint(float2 p, float mode) {
     float radius = length(q);
     float twist = .16 * sin(.46*t + 2.8*radius) + .032 * mid * sin(7*radius - t);
     if (mode == 1) { q.x = abs(q.x); }
-    if (mode == 2) { q.y = -abs(q.y); }
     if (mode == 3) { q = abs(q) * float2(-1, 1); }
     if (mode >= 4 && mode <= 7) {
         float n = 3;

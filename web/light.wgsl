@@ -373,7 +373,6 @@ fn mirrorPoint(p: vec2f, mode: f32) -> vec2f {
     let radius = length(q);
     let twist = .16 * sin(.46*frame.t + 2.8*radius) + .032 * frame.mid * sin(7*radius - frame.t);
     if (mode == 1) { q.x = abs(q.x); }
-    if (mode == 2) { q.y = -abs(q.y); }
     if (mode == 3) { q = abs(q) * vec2f(-1, 1); }
     if (mode >= 4 && mode <= 7) {
         var n: f32 = 3;

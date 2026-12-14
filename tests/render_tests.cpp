@@ -11,7 +11,7 @@ static int run() {
     Controls ui;
     for (int i = 0; i < sceneCount; ++i) {
         show.change(i,true);
-        show.mirror.select(i>=4 ? 9 : 6,true);
+        show.mirror.select(i>=4 ? mirrorCount-1 : 5,true);
         show.time = 0;
         show.signal = {};
         show.beatAge = 2;
@@ -43,7 +43,7 @@ static int run() {
     for (int m=1; m<mirrorCount; ++m) {
         show.mirror.select(m,true);
         gfx.render(show);
-        if (m==3) gfx.readPixels([](BYTE* pixels, UINT pitch, UINT w, UINT h) {
+        if (show.mirror.current==3) gfx.readPixels([](BYTE* pixels, UINT pitch, UINT w, UINT h) {
             uint64_t error = 0;
             for (UINT y=0; y<h; ++y) for (UINT x=0; x<w; ++x) for (UINT c=0; c<3; ++c) {
                 int pixel = pixels[y*pitch+x*4+c];

@@ -93,7 +93,7 @@ function fallback(canvas) {
         screen.restore();
       }
     } else {
-      const mx = mode===1 || mode===3, my = mode===2 || mode===3;
+      const mx = mode===1 || mode===3, my = mode===3;
       const x = mx ? 0 : -w/2, y = my ? 0 : -h/2;
       const sw = mx ? w/2 : w, sh = my ? h/2 : h;
       for (const sx of mx ? [-1,1]:[1]) for (const sy of my ? [-1,1]:[1]) {
