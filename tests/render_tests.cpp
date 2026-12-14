@@ -1,0 +1,85 @@
+#include "graphics.h"
+#include "controls.h"
+#include <cstdio>
+#include <cassert>
+using namespace luma;
+
+static int run() {
+    Graphics gfx(nullptr);
+    gfx.resize(1280, 720);
+    Show show;
+    Controls ui;
+    for (int i = 0; i < sceneCount; ++i) {
+        show.change(i,true);
+        show.mirror.select(i>=4 ? 9 : 6,true);
+        show.time = 0;
+        show.signal = {};
+        show.beatAge = 2;
+        for (int frame = 0; frame < 3; ++frame) {
+            if (frame > 0) {
+                auto& s = show.signal;
+                s.bass = .75f;
+                s.mid = .52f;
+                s.treble = .39f;
+                s.energy = .82f;
+                s.kick = frame == 1 ? .75f : .11f;
+                show.beatAge = frame == 1 ? .04f : .29f;
+                for (int k = 0; k < bands; ++k)
+                    s.spectrum[k] = .3f + .16f * cosf(k * .4f) + .12f * sinf(k * 1.7f);
+                show.time = frame == 1 ? 3.2 : 16.4;
+            }
+            gfx.render(show);
+            AudioState audio{Status::listening, L"Speakers", show.signal};
+            ui.menu = frame == 2 ? std::array{Action::scene,Action::palette,Action::adjust,Action::device}[i%4] : Action::none;
+            if (frame != 1) ui.draw(gfx.overlay(), show, audio, false, false, 1);
+            wchar_t name[128];
+            swprintf_s(name, L"build\\scene%d-%d.png", i, frame);
+            gfx.save(name);
+        }
+        printf("Scene %d rendered\n", i);
+    }
+    show.change(0,true);
+    show.time = 5.2;
+    for (int m=1; m<mirrorCount; ++m) {
+        show.mirror.select(m,true);
+        gfx.render(show);
+        if (m==3) gfx.readPixels([](BYTE* pixels, UINT pitch, UINT w, UINT h) {
+            uint64_t error = 0;
+            for (UINT y=0; y<h; ++y) for (UINT x=0; x<w; ++x) for (UINT c=0; c<3; ++c) {
+                int pixel = pixels[y*pitch+x*4+c];
+                error += abs(pixel-pixels[y*pitch+(w-1-x)*4+c]);
+                error += abs(pixel-pixels[(h-1-y)*pitch+x*4+c]);
+            }
+            // Final dither is independent on each side.
+            assert(error < uint64_t(w)*h*6*2);
+            puts("Four-way mirror pixel symmetry passed");
+        });
+        wchar_t file[64];
+        swprintf_s(file,L"build\\fold%d.png",m);
+        gfx.save(file);
+    }
+    gfx.resize(510,400);
+    ui.outputs.resize(12, {L"output", L"Speakers"});
+    ui.outputs[0] = allOutputs;
+    ui.menu = Action::device;
+    gfx.render(show);
+    ui.draw(gfx.overlay(),show,{Status::listening,L"Speakers"},false,false,1);
+    assert(ui.page < int(ui.outputs.size()));
+    assert(ui.at(220,168).action == Action::selectDevice);
+    assert(ui.at(220,168).index == 0);
+    gfx.save(L"build\\compact.png");
+    ui.menu = Action::none;
+    ui.draw(gfx.overlay(),show,{},false,false,1);
+    assert(ui.at(57,335).action == Action::pause);
+    assert(ui.at(450,335).action == Action::fullscreen);
+    ui.draw(gfx.overlay(),show,{},true,false,0);
+    assert(ui.at(57,335).action == Action::none);
+    puts("Compact viewport, device scrolling and hidden controls passed");
+    return 0;
+}
+int main() {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    try { run(); }
+    catch (HRESULT error) { printf("Graphics failed %08lx\n", error); return 1; }
+    CoUninitialize();
+}

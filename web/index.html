@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Luma · Audio visualizer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#080912">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas aria-label="Audio-reactive lightshow" id="visual"></canvas>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4Q6 2 8 3L21 11Q22.5 12 21 13L8 21Q6 22 6 20Z"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4.6" stroke-linecap="round" d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="signal" viewBox="0 0 24 24"><path d="M2 10v4m5-8v12m5-16v20m5-15v10m5-8v6"/></symbol>
+  <symbol id="silk" viewBox="0 0 24 24"><path d="M1 5c10 10 12-9 22 1M1 11c10 10 12-9 22 1M1 17c10 10 12-9 22 1"/></symbol>
+  <symbol id="halo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/></symbol>
+  <symbol id="rush" viewBox="0 0 24 24"><path d="M11 1l1 6m1 16-1-6M1 13l6-1m16-1-6 1M4 5l5 4m11 10-5-4M19 4l-4 5M5 20l4-5"/></symbol>
+  <symbol id="terrain" viewBox="0 0 24 24"><path d="M1 20l11-6 11 6M1 15l11-6 11 6M1 10l11-6 11 6"/></symbol>
+  <symbol id="full" viewBox="0 0 24 24"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6"/></symbol>
+  <symbol id="exit" viewBox="0 0 24 24"><path d="M3 9h6V3m12 6h-6V3M3 15h6v6m12-6h-6v6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+</svg>
+<header class="hud">
+  <div class="brand" aria-label="Luma">
+    <svg viewBox="0 0 34 34"><g stroke-width="4" stroke-linecap="round">
+      <path stroke="#6edcff" d="M2 20l2-6"/><path stroke="#8fa8ff" d="M8 26l4-18"/>
+      <path stroke="#b194ff" d="M15 31l4-28"/><path stroke="#d27afa" d="M22 26l4-18"/><path stroke="#ff8cc5" d="M30 20l2-6"/>
+    </g></svg>LUMA
+  </div>
+  <div class="sources">
+    <button id="demo"><svg><use href="#play"/></svg>Play demo</button>
+    <button id="stop" hidden title="Disconnect audio"><span id="meter"></span><span id="track"></span><svg><path d="M6 6l12 12M6 18L18 6"/></svg></button>
+    <button id="connect" data-menu="sources" aria-controls="sources" aria-expanded="false"><svg><use href="#signal"/></svg><span>Connect audio</span></button>
+  </div>
+  <section class="panel" id="sources" hidden>
+    <h2>Audio source</h2>
+    <button id="share"><svg><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8m-4-3v3"/></svg>System or tab audio</button>
+    <p>Pick a browser tab or your entire screen and enable audio sharing. Luma stops the video track and processes sound locally.</p>
+    <button id="open"><svg><path d="M9 17V5l12-2v12"/><ellipse cx="6" cy="17" rx="3" ry="2.6"/><ellipse cx="18" cy="15" rx="3" ry="2.6"/></svg>Open audio file</button>
+    <input type="file" accept="audio/*" id="file" hidden>
+  </section>
+</header>
+<nav class="dock hud" aria-label="Visualizer controls">
+  <button id="toggle" title="Pause visuals (Space)"><svg><use href="#pause"/></svg></button>
+  <button id="prev" title="Previous scene (←)"><svg><path d="M15 6l-6 6 6 6"/></svg></button>
+  <button data-menu="scenes" id="scene" title="Choose scene" aria-controls="scenes" aria-expanded="false">
+    <svg class="accent"><use href="#silk"/></svg><span>Silk</span><svg class="caret"><path d="M6 15l6-6 6 6"/></svg>
+  </button>
+  <button id="next" title="Next scene (→)"><svg><path d="M9 6l6 6-6 6"/></svg></button>
+  <div class="divider"></div>
+  <button id="colors" data-menu="palettes" title="Color palette (P)" aria-controls="palettes" aria-expanded="false"><span></span></button>
+  <button id="adjust" data-menu="settings" title="Adjustments (S)" aria-controls="settings" aria-expanded="false">
+    <svg><path d="M2 7h3m6 0h11M2 17h11m6 0h3"/><circle cx="8" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg>
+  </button>
+  <button id="fullscreen" title="Full screen (F)"><svg><use href="#full"/></svg></button>
+  <section class="panel" id="scenes" hidden><h2>Scene</h2></section>
+  <section class="panel" id="palettes" hidden><h2>Color palette</h2></section>
+  <section class="panel" id="settings" hidden>
+    <h2>Adjustments<button id="reset">Reset</button></h2>
+    <label>Sensitivity<output></output><input type="range" id="sensitivity" min="0" max="200" value="100"></label>
+    <label>Motion<output></output><input type="range" id="motion" min="0" max="200" value="100"></label>
+    <label>Glow<output></output><input type="range" id="glow" min="0" max="200" value="100"></label>
+    <label>Psychedelia<output></output><input type="range" id="psychedelia" min="0" max="200" value="100"></label>
+    <div class="mirror-row">
+      <span>Mirrors</span>
+      <button id="prevMirror" title="Previous mirror"><svg><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button id="mirror" title="Shuffle and return to Auto (M)">Auto</button>
+      <button id="nextMirror" title="Next mirror"><svg><path d="M9 6l6 6-6 6"/></svg></button>
+    </div>
+    <label>Shuffle scenes &amp; palettes<input type="checkbox" id="cycle" checked></label>
+    <div class="cadence" role="group" aria-label="Shuffle interval">
+      <button data-beats="8">8 beats</button>
+      <button data-beats="16">16 beats</button>
+      <button data-beats="32">32 beats</button>
+    </div>
+    <small id="renderer">WebGPU</small>
+  </section>
+</nav>
+<div id="notice" role="status" hidden></div>
+<audio id="music" preload="none" loop src="demo.mp3"></audio>
+<script src="gpu.js"></script>
+<script src="mirrors.js"></script>
+<script src="sequence.js"></script>
+<script src="audio.js"></script>
+<script src="fallback.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

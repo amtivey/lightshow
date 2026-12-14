@@ -1,0 +1,285 @@
+#pragma once
+#include "audio.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <random>
+#include <vector>
+
+namespace luma {
+struct Color { float r, g, b, a = 1; };
+struct Palette {
+    const wchar_t* name;
+    Color stops[5];
+};
+
+inline constexpr Palette palettes[]{
+    {L"Prism",  {{.001f,.98f,1}, {.035f,.19f,1}, {.51f,.05f,1}, {1,.018f,.23f}, {1,.48f,.021f}}},
+    {L"Tidal",  {{.02f,.12f,1}, {.003f,.43f,1}, {.008f,1,.91f}, {.035f,.88f,.48f}, {.47f,1,.56f}}},
+    {L"Ember",  {{.66f,.012f,.14f}, {1,.04f,.05f}, {1,.20f,.015f}, {1,.51f,.045f}, {1,.87f,.33f}}},
+    {L"Orchid", {{.25f,.04f,1}, {.65f,.04f,1}, {1,.04f,.55f}, {1,.1f,.24f}, {1,.44f,.37f}}},
+    {L"Glacier",{{.018f,.19f,.8f}, {.13f,.52f,1}, {.87f,.97f,1}, {.15f,.68f,1}, {.11f,.22f,.91f}}}
+};
+inline constexpr const wchar_t* scenes[]{L"Silk", L"Halo", L"Rush", L"Terrain",
+    L"Julia", L"Plasma", L"Galaxy", L"Crystal", L"Aurora", L"Orbit", L"Hive", L"Ripple", L"Nebula", L"Laser", L"Coral", L"Torus"};
+inline constexpr int sceneCount = int(std::size(scenes)), paletteCount = int(std::size(palettes));
+// Flowing sheets, radial grids, tunnels, fractals, and star fields.
+inline constexpr int family[]{0,1,2,0,3,2,4,3,0,1,1,0,4,2,3,1};
+static_assert(std::size(family)==sceneCount);
+
+struct SectionDetector {
+    std::array<float,6> baseline{};
+    std::array<float,7> rhythm{};
+    int samples = 0;
+    float age = 0, silence = 0, evidence = 0, gap = 2, cooldown = 0;
+
+    bool advance(const Signal& signal, bool beat, float dt) {
+        cooldown = std::max(0.f,cooldown-dt);
+        gap += dt;
+        float level = 0, reference = 0;
+        for (size_t i=0;i<6;i++) {
+            level += signal.levels[i];
+            reference += baseline[i];
+        }
+        if (level < .0004f) {
+            silence += dt;
+            evidence = 0;
+            return false;
+        }
+        bool resumed = silence >= .9f && age > 1.4f;
+        silence = 0;
+        bool tempo = false;
+        if (beat) {
+            if (gap>=.2f && gap<=1.2f) {
+                std::rotate(rhythm.begin(),rhythm.begin()+1,rhythm.end());
+                rhythm.back() = gap;
+                if (++samples >= 7) {
+                    auto history = rhythm;
+                    std::sort(history.begin(),history.begin()+4);
+                    std::sort(history.begin()+4,history.end());
+                    float ratio = history[5]/history[2];
+                    tempo = history[3]<1.18f*history[0] && history[6]<1.18f*history[4]
+                         && (ratio<.74f || ratio>1.35f);
+                }
+            } else samples = 0;
+            gap = 0;
+        }
+        // Compare the distribution of energy independently of overall gain.
+        float distance = 0;
+        for (size_t i=0;i<6;i++)
+            distance += .5f*std::abs(signal.levels[i]/level-baseline[i]/std::max(.0001f,reference));
+        float ratio = level/std::max(.0001f,reference);
+        bool changed = ratio>3.4f || ratio<.23f || distance>.57f ||
+                       (distance>.34f && (ratio>1.95f || ratio<.48f));
+        evidence = std::max(0.f,evidence+(changed ? dt : -dt*2));
+        bool jump = cooldown<=0 && (resumed || tempo || (age>1.4f && evidence>=.28f));
+        if (jump || resumed) {
+            *this = {};
+            cooldown = 2.5f;
+        }
+        float alpha = dt/(std::min(age,2.5f)+dt+.000001f);
+        for (size_t i=0;i<6;i++) baseline[i] += alpha*(signal.levels[i]-baseline[i]);
+        age += dt;
+        return jump;
+    }
+};
+
+inline constexpr const wchar_t* mirrors[]{
+    L"Auto", L"Left / right", L"Top / bottom", L"Four-way", L"Triad", L"Lotus",
+    L"Sixfold", L"Octagon", L"Tiles", L"Off"
+};
+inline constexpr int mirrorCount = int(std::size(mirrors));
+
+struct Mirrors {
+    int mode = 0, from = 6, current = 6;
+    int remaining = 4;
+    float blend = 1, elapsed = 0;
+    std::minstd_rand random{std::random_device{}()};
+
+    void select(int choice, bool instant = false) {
+        mode = (choice + mirrorCount) % mirrorCount;
+        int next = mode;
+        if (!mode) {
+            do next = 1 + random() % (mirrorCount - 2); while (next == current);
+        }
+        from = current;
+        current = next;
+        blend = instant || from == current ? 1.f : 0.f;
+        elapsed = 0;
+        remaining = random() % 2 ? 4 : 8;
+    }
+    void advance(float dt, bool beat, bool hold = false) {
+        blend = std::min(1.f, blend + dt / .62f);
+        if (mode) return;
+        // Follow musical phrases. Keep moving if the source is quiet or beatless.
+        elapsed += dt;
+        if (beat) --remaining;
+        if (!hold && ((beat && remaining <= 0) || elapsed >= 9.f)) select(0);
+    }
+};
+
+// Draw without replacement. At a reshuffle boundary, keep the last item
+// eligible for this round but never pick it twice in a row.
+struct Shuffle {
+    std::vector<int> bag;
+    bool first = true;
+    int pick(int current, int size, std::minstd_rand& rng, const int* groups = nullptr) {
+        if (groups && std::none_of(bag.begin(),bag.end(),[&](int i){return groups[i]!=groups[current];}))
+            bag.clear();
+        if (bag.empty()) {
+            for (int i = 0; i < size; ++i)
+                if (!first || i != current) bag.push_back(i);
+            first = false;
+            std::shuffle(bag.begin(), bag.end(), rng);
+            if (bag.back() == current) std::swap(bag.front(),bag.back());
+        }
+        if (groups) {
+            auto candidate = std::find_if(bag.rbegin(),bag.rend(),[&](int i){return groups[i]!=groups[current];});
+            std::iter_swap(candidate,bag.rbegin());
+        }
+        int result = bag.back();
+        bag.pop_back();
+        return result;
+    }
+};
+
+struct BeatClock {
+    std::array<float,5> intervals{};
+    int samples = 0, count = 0, interval = 8;
+    float age = 2, period = .5f;
+    bool anchored = false;
+    void restart() {
+        count = samples = 0;
+        anchored = false;
+        age = 2;
+    }
+    bool advance(float dt, bool beat, bool enabled) {
+        age += dt;
+        if (!beat) return false;
+        if (age > 1.5f) restart();
+        if (age >= .20f && age <= 1.20f) {
+            intervals[samples++ % 5] = age;
+            auto sorted = intervals;
+            int n = std::min(samples,5);
+            std::sort(sorted.begin(),sorted.begin()+n);
+            period = sorted[n/2];
+        }
+        age = 0;
+        if (!enabled) return false;
+        if (!anchored) { anchored = true; return false; }
+        if (++count < interval) return false;
+        count = 0;
+        return true;
+    }
+};
+
+// Use the pre-gain spectrum. A slowly falling reference preserves the contrast
+// between a breakdown and a chorus, even as the spectrum display adapts.
+struct Dynamics {
+    float intensity=.55f, reference=.15f, bassPeak=0, elapsed=0, dropAge=10;
+    float burst=0;
+    void advance(const Signal& s, float dt) {
+        float power=0;
+        for (float level:s.levels) power+=level*level;
+        float rms=std::sqrt(power);
+        if (elapsed==0 && rms<.0004f) return;
+        elapsed+=dt;
+        reference=std::max({.085f,rms,reference*std::exp(-dt/22)});
+        float target=std::pow(std::min(1.f,1.55f*rms/reference),.75f);
+        intensity+=(target-intensity)*(1-std::exp(-dt/(target>intensity ? .055f : .36f)));
+
+        // A returning sub-bass line must beat the recent bass peaks, not just
+        // the trough between two ordinary kicks.
+        float low=std::hypot(s.levels[0],.55f*s.levels[1]);
+        dropAge+=dt;
+        if (elapsed>1.1f && dropAge>1.8f && low>.31f*reference &&
+            low>.53f*rms && low>2.15f*bassPeak)
+            dropAge=0;
+        bassPeak=std::max(low,bassPeak*std::exp(-dt/1.45f));
+        burst=(1-std::exp(-dropAge/.026f))*std::exp(-dropAge/.62f);
+    }
+    float drive() const { return .08f+1.13f*intensity+.33f*burst; }
+};
+
+struct Show {
+    int scene = 0, palette = 0;
+    float sensitivity = 1, motion = 1, glow = 1, psychedelia = 1;
+    Mirrors mirror;
+    bool paused = false, cycle = true;
+    double time = 0;
+    float beatAge = 2;
+    uint64_t previous = 0;
+    BeatClock clock;
+    SectionDetector sections;
+    Dynamics dynamics;
+    Shuffle sceneBag, paletteBag;
+    std::minstd_rand rng{std::random_device{}()};
+    std::array<float,sceneCount> weights{1}, startWeights{};
+    std::array<Color,5> colors = std::to_array(palettes[0].stops), startColors{};
+    float progress = 1, duration = 1;
+    Signal signal{};
+
+    void fade(float dt) {
+        progress = std::min(1.f,progress + dt/duration);
+        float u = progress*progress*(3 - 2*progress);
+        for (int i = 0; i < sceneCount; ++i)
+            weights[i] = std::lerp(startWeights[i],float(i == scene),u);
+        for (size_t i = 0; i < colors.size(); ++i) {
+            auto a = startColors[i], b = palettes[palette].stops[i];
+            colors[i] = {std::lerp(a.r,b.r,u),std::lerp(a.g,b.g,u),std::lerp(a.b,b.b,u)};
+        }
+    }
+    void transition(int nextScene, int nextPalette, bool instant = false) {
+        // Snapshot the visible mix so that even rapid manual changes stay continuous.
+        startWeights = weights;
+        startColors = colors;
+        scene = nextScene;
+        palette = nextPalette;
+        progress = (paused || instant) ? 1.f : 0.f;
+        duration = 2 * clock.period;
+        fade(0);
+    }
+    void change(int index, bool instant = false) {
+        sceneBag = {};
+        transition((index + sceneCount) % sceneCount,palette,instant);
+        clock.restart();
+    }
+    void setPalette(int index) {
+        paletteBag = {};
+        transition(scene,index);
+        clock.restart();
+    }
+    void advance(const Signal& input, float dt) {
+        bool beat = input.beats > previous;
+        previous = input.beats;
+        if (paused) return;
+        signal = input;
+        dynamics.advance(signal,dt);
+        beatAge = beat ? 0 : beatAge + dt;
+        if (progress < 1) fade(dt);
+        bool major = sections.advance(signal,beat,dt) && cycle;
+        bool scheduled = clock.advance(dt,beat,cycle);
+        if (major || scheduled) {
+            constexpr int warmth[]{0,1,2,2,1};
+            int nextScene = sceneBag.pick(scene,sceneCount,rng,major ? family : nullptr);
+            int nextPalette = paletteBag.pick(palette,paletteCount,rng,major ? warmth : nullptr);
+            transition(nextScene,nextPalette);
+            if (major) {
+                duration = std::clamp(clock.period*.65f,.18f,.42f);
+                clock.restart();
+                clock.anchored = true;
+                if (!mirror.mode) {
+                    bool radial = mirror.current>=4 && mirror.current<=7;
+                    mirror.select(radial ? 1+rng()%3 : 4+rng()%4);
+                    mirror.mode = 0;
+                }
+            }
+        }
+        // Give the scene change room to breathe before folding the screen again.
+        bool nearChange = cycle && clock.age < 1.5f && clock.count >= clock.interval - 2;
+        mirror.advance(dt,beat,progress < 1 || nearChange || dynamics.intensity<.24f);
+        time += dt * motion * (.085 + .63*dynamics.intensity + sensitivity *
+            (dynamics.drive()*(.44*signal.energy+.56*signal.bass+1.45*signal.kick)+3.7*dynamics.burst));
+    }
+};
+}

@@ -1,0 +1,237 @@
+#include "show.h"
+#include <windows.h>
+#include <mmdeviceapi.h>
+#include <audioclient.h>
+#include <wrl/client.h>
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <numbers>
+
+using namespace luma;
+using Microsoft::WRL::ComPtr;
+using namespace std::chrono_literals;
+
+static void testBands(int rate) {
+    for (float f : {80.f, 800.f, 6000.f}) {
+        Analyzer a(rate);
+        for (int i = 0; i < rate; ++i) {
+            float x = 0.012f * std::sin(2.f * std::numbers::pi_v<float> * f * i / rate);
+            a.push(x, -x);
+        }
+        auto s = a.signal();
+        assert(s.energy > .88f);
+        assert((s.bass > .75f) == (f < 180));
+        assert((s.mid > .75f) == (f >= 180 && f < 2400));
+        assert((s.treble > .75f) == (f > 2400));
+        assert(*std::max_element(s.spectrum.begin(), s.spectrum.end()) > .7f);
+        assert(s.beats <= 2);
+        for (int i = 0; i < rate; ++i) a.push(0, 0);
+        assert(a.signal().energy < .005f);
+    }
+    Analyzer pulse(rate);
+    for (int i = 0; i < 4 * rate; ++i) {
+        int n = i % (rate / 2);
+        float x = std::sin(6.2831853f * 68 * n / rate) * std::exp(-50.f * n / rate);
+        pulse.push(x, x);
+        if (n == rate / 25) assert(pulse.signal().kick > .55f);
+    }
+    assert(pulse.signal().beats == 8);
+    printf("%d Hz stereo, silence, spectral separation and 120 BPM passed\n", rate);
+}
+
+// Ask the default endpoint to play zeroes. No audible test signal, volume
+// changes or files containing the user's audio are needed for this smoke test.
+static HRESULT silentStream(ComPtr<IAudioClient>& client) {
+    ComPtr<IMMDeviceEnumerator> e;
+    ComPtr<IMMDevice> device;
+    ComPtr<IAudioRenderClient> render;
+    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&e));
+    if (SUCCEEDED(hr)) hr = e->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+    if (SUCCEEDED(hr)) hr = device->Activate(__uuidof(IAudioClient), CLSCTX_INPROC_SERVER, nullptr, &client);
+    WAVEFORMATEX* format = nullptr;
+    if (SUCCEEDED(hr)) hr = client->GetMixFormat(&format);
+    if (SUCCEEDED(hr)) hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, format, nullptr);
+    CoTaskMemFree(format);
+    if (SUCCEEDED(hr)) hr = client->GetService(IID_PPV_ARGS(&render));
+    UINT32 count = 0;
+    if (SUCCEEDED(hr)) hr = client->GetBufferSize(&count);
+    BYTE* data = nullptr;
+    if (SUCCEEDED(hr)) hr = render->GetBuffer(count, &data);
+    if (SUCCEEDED(hr)) hr = render->ReleaseBuffer(count, AUDCLNT_BUFFERFLAGS_SILENT);
+    if (SUCCEEDED(hr)) hr = client->Start();
+    return hr;
+}
+
+static int testEndpoint() {
+    auto outputs = Audio::devices();
+    printf("%zu active render endpoint(s)\n", outputs.size());
+    Audio audio;
+    audio.select();
+    for (int i = 0; i < 100 && audio.read().status == Status::connecting; ++i)
+        std::this_thread::sleep_for(20ms);
+    ComPtr<IAudioClient> client;
+    HRESULT hr = silentStream(client);
+    std::this_thread::sleep_for(350ms);
+    auto state = audio.read();
+    printf("Loopback HRESULT %08lx, silent output HRESULT %08lx, captured %llu frames\n",
+           state.error, hr, state.frames);
+    if (state.status != Status::listening || !state.frames) return 1;
+    audio.select(L"nonexistent test endpoint");
+    std::this_thread::sleep_for(250ms);
+    assert(audio.read().status == Status::unavailable);
+    audio.select();
+    for (int i = 0; i < 100 && audio.read().status == Status::connecting; ++i)
+        std::this_thread::sleep_for(20ms);
+    assert(audio.read().status == Status::listening);
+    puts("Endpoint recovery passed");
+    audio.select(allOutputs.id);
+    for (int i = 0; i < 100 && audio.read().status == Status::connecting; ++i)
+        std::this_thread::sleep_for(20ms);
+    assert(audio.read().status == Status::listening);
+    client.Reset();
+    if (FAILED(silentStream(client))) return 1;
+    std::this_thread::sleep_for(350ms);
+    printf("All outputs received %llu frames\n", audio.read().frames);
+    assert(audio.read().frames > 0);
+    return 0;
+}
+
+static void testTiming() {
+    {
+        Dynamics d;
+        Signal s{};
+        s.levels[3]=.002f;
+        for (int i=0;i<200;i++) d.advance(s,.01f);
+        assert(d.intensity<.1f);
+        s.levels[3]=.05f;
+        for (int i=0;i<100;i++) d.advance(s,.01f);
+        assert(d.intensity>.5f && d.burst<.01f);
+        for (int i=0;i<400;i++) {
+            s.levels[0]=i%50<12 ? .3f : 0.f;
+            d.advance(s,.01f);
+            if (i==10) assert(d.intensity>.9f && d.burst>.7f);
+            if (i>=180) assert(d.burst<.1f);
+        }
+    }
+    {
+        Analyzer analyzer(48000);
+        Show show;
+        show.clock.interval=32;
+        show.mirror.select(5,true);
+        int changes=0;
+        for (int frame=0;frame<240;++frame) {
+            float freq=frame<120 ? 88.f : 3500.f;
+            for (int i=0;i<800;++i) {
+                float sample=.1f*std::sin(6.2831853f*freq*((frame%60)*800+i)/48000.f);
+                analyzer.push(sample,sample);
+            }
+            int previous=show.scene;
+            show.advance(analyzer.signal(),1.f/60);
+            if (previous!=show.scene) {
+                ++changes;
+                assert(frame>=120 && frame<150 && show.duration<=.42f);
+                printf("Equal-level bass to treble shift triggered after %.0f ms\n",(frame-119)*1000.f/60);
+            }
+        }
+        assert(changes==1 && show.mirror.current==5);
+    }
+    for (int kind=0;kind<4;++kind) {
+        Show s;
+        s.clock.interval=32;
+        Signal input;
+        input.levels[0]=.1f;
+        for (int i=0;i<400;++i) {
+            if (i%50==0) ++input.beats;
+            input.levels[0]=i%50<8 ? .7f : .1f;
+            s.advance(input,.01f);
+            assert(s.scene==0);
+        }
+        for (int i=0;i<180;++i) {
+            input.levels.fill(0);
+            if (kind==0) input.levels[5]=.1f;
+            if (kind==1) input.levels[0]=.005f;
+            if (kind==2 && i>105) input.levels[0]=.1f;
+            if (kind==3) {
+                input.levels[0]=.1f;
+                if (i%30==0) ++input.beats;
+            }
+            s.advance(input,.01f);
+        }
+        assert(family[s.scene]!=family[0] && s.palette!=0);
+        auto radial = [](int id) { return id>=4 && id<=7; };
+        assert(radial(s.mirror.current)!=radial(s.mirror.from));
+        assert(s.duration<.45f);
+    }
+    puts("Section changes in spectrum, level, restart and tempo passed");
+    Mirrors mirror;
+    for (int i=0; i<32; ++i) {
+        int before = mirror.current;
+        int beats = mirror.remaining;
+        assert(beats == 4 || beats == 8);
+        for (int k=0; k<beats-1; ++k) mirror.advance(.5f,true);
+        assert(mirror.current == before);
+        mirror.advance(.5f,true);
+        assert(mirror.current != before && mirror.current >= 1 && mirror.current <= 8);
+        assert(mirror.from == before && mirror.blend == 0);
+        mirror.advance(.33f,false);
+        assert(mirror.blend > 0 && mirror.blend < 1);
+        mirror.advance(.33f,false);
+        assert(mirror.blend == 1);
+    }
+    mirror.select(3,true);
+    for (int i=0; i<48; ++i) mirror.advance(.5f,true);
+    assert(mirror.current==3);
+    mirror.select(0);
+    int before = mirror.current;
+    mirror.advance(9.f,false);
+    assert(mirror.current!=before);
+    puts("Mirror shuffle timing, crossfades, lock and quiet passages passed");
+    for (float period : {.25f, .5f, .75f}) for (int interval : {8,16,32}) {
+        Show show;
+        Signal signal;
+        show.clock.interval = interval;
+        auto beat = [&] { ++signal.beats; show.advance(signal,period); };
+        beat(); // The first onset anchors the count.
+        int scenesSeen = 1, palettesSeen = 1;
+        for (int i = 1; i <= 40; ++i) {
+            int scene = show.scene, palette = show.palette;
+            for (int n = 0; n < interval-1; ++n) beat();
+            assert(show.scene == scene && show.palette == palette);
+            beat();
+            assert(show.scene != scene && show.palette != palette);
+            assert(show.progress == 0 && show.weights[scene] == 1);
+            assert(show.colors[0].r == palettes[palette].stops[0].r);
+            if (i < sceneCount) scenesSeen |= 1 << show.scene;
+            if (i < paletteCount) palettesSeen |= 1 << show.palette;
+        }
+        assert(scenesSeen == (1 << sceneCount)-1 && palettesSeen == (1 << paletteCount)-1);
+        show.advance(signal,period);
+        assert(show.weights[show.scene] == .5f && show.progress == .5f);
+        show.paused = true;
+        double time = show.time;
+        beat();
+        assert(time == show.time && show.progress == .5f && show.clock.count == 0);
+        show.paused = false;
+        show.advance(signal,period);
+        assert(show.progress == 1 && show.weights[show.scene] == 1);
+        assert(show.colors[2].b == palettes[show.palette].stops[2].b);
+        int scene = show.scene;
+        show.cycle = false;
+        for (int i=0; i<64; ++i) beat();
+        assert(show.scene == scene && show.clock.count == 0);
+    }
+    puts("Shuffle, 8/16/32 beats, two-beat fades, pause and resume passed");
+}
+
+int main(int argc, char**) {
+    testTiming();
+    for (int rate : {44100, 48000, 96000}) testBands(rate);
+    if (argc > 1) {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        int result = testEndpoint();
+        CoUninitialize();
+        return result;
+    }
+}

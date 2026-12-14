@@ -1,0 +1,344 @@
+#include "controls.h"
+#include <numbers>
+#include <string_view>
+#include <utility>
+
+namespace luma {
+using enum Action;
+using namespace D2D1;
+constexpr UINT32 white = 0xf6f6ff, muted = 0xb6b7c9, accent = 0xb5a6ff;
+
+Controls::Controls() {
+    checkHR(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                reinterpret_cast<IUnknown**>(factory.GetAddressOf())));
+    const float sizes[]{14.f, 15.f, 12.f, 17.f};
+    for (int i = 0; i < 4; ++i) {
+        auto weight = i == 3 ? DWRITE_FONT_WEIGHT_BOLD : i == 0 ? DWRITE_FONT_WEIGHT_MEDIUM : DWRITE_FONT_WEIGHT_SEMI_BOLD;
+        checkHR(factory->CreateTextFormat(L"Segoe UI", nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL, sizes[i], L"en-us", &fonts[i]));
+        fonts[i]->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        fonts[i]->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        ComPtr<IDWriteInlineObject> ellipsis;
+        checkHR(factory->CreateEllipsisTrimmingSign(fonts[i].Get(), &ellipsis));
+        DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER};
+        fonts[i]->SetTrimming(&trimming, ellipsis.Get());
+    }
+}
+ID2D1SolidColorBrush* Controls::ink(UINT32 rgb, float alpha) {
+    brush->SetColor(ColorF(rgb, alpha * opacity));
+    return brush.Get();
+}
+void Controls::stroke(float x, float y, float x2, float y2, UINT32 rgb, float size, float alpha) {
+    dc->DrawLine(Point2F(x, y), Point2F(x2, y2), ink(rgb, alpha), size);
+}
+void Controls::dot(float x, float y, float r, UINT32 rgb, float alpha) {
+    dc->FillEllipse(Ellipse(Point2F(x,y),r,r), ink(rgb,alpha));
+}
+void Controls::box(float x, float y, float w, float h, float radius, UINT32 rgb, float alpha) {
+    dc->FillRoundedRectangle(RoundedRect(RectF(x,y,x+w,y+h),radius,radius), ink(rgb, alpha));
+}
+void Controls::label(std::wstring_view str, float x, float y, float w, int font, UINT32 rgb, DWRITE_TEXT_ALIGNMENT align) {
+    auto fmt = fonts[font].Get();
+    fmt->SetTextAlignment(align);
+    dc->DrawText(str.data(), UINT32(str.size()), fmt, RectF(x,y-15,x+w,y+15), ink(rgb), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+}
+void Controls::panel(float x, float y, float w, float h, float r) {
+    hits.push_back({surface,0,RectF(x,y,x+w,y+h)});
+    for (int i = 1; i <= 7; ++i)
+        box(x-i*2, y-i*1.5f+5, w+i*4, h+i*3, r+i*2, 0, .046f);
+    box(x,y,w,h,r,0x151522,.965f);
+    dc->DrawRoundedRectangle(RoundedRect(RectF(x+.5f,y+.5f,x+w-.5f,y+h-.5f),r,r), ink(white,.19f), 1);
+}
+void Controls::arrow(float x, float y, int dir) {
+    stroke(x-4,y-2*dir,x+.5f,y+2.3f*dir,muted,1.55f);
+    stroke(x-.5f,y+2.3f*dir,x+4,y-2*dir,muted,1.55f);
+}
+void Controls::checkmark(float x, float y) {
+    stroke(x-6,y,x-1,y+4,accent,2);
+    stroke(x-2,y+4,x+6,y-5,accent,2);
+}
+void Controls::sceneIcon(float x, float y, int index) {
+    if (index>=4) {
+        for (int i=0;i<40;i++) {
+            auto petal = [&](int j) {
+                float a = j*.15707963f, r = 8+3*cosf(a*(3+index%6));
+                return Point2F(x+r*cosf(a),y+r*sinf(a));
+            };
+            dc->DrawLine(petal(i),petal(i+1),ink(accent),1.5f);
+        }
+        return;
+    }
+    if (index == 0) {
+        for (int j = -1; j <= 1; ++j) {
+            for (int i = -11; i < 11; ++i) {
+                auto wave = [&](float dx) { return y + 4.6f*j - 2.55f*sinf(dx*.32f + .38f*j); };
+                stroke(x+i,wave(float(i)),x+i+1,wave(float(i+1)),accent,1.65f);
+            }
+        }
+    } else if (index == 1) {
+        for (float r : {6.f,9.5f}) dc->DrawEllipse(Ellipse(Point2F(x,y),r,r),ink(accent),1.6f);
+    } else if (index == 2) {
+        for (int j = 0; j < 11; ++j) {
+            float a = j*.5712f;
+            stroke(x+cosf(a)*4,y+sinf(a)*4,x+cosf(a+.25f)*11,y+sinf(a+.25f)*11,accent,1.6f);
+        }
+    } else {
+        for (int j = -1; j <= 1; ++j) {
+            stroke(x-10,y+j*4+3,x,y+j*4-3,accent,1.6f);
+            stroke(x,y+j*4-3,x+10,y+j*4+3,accent,1.6f);
+        }
+    }
+}
+void Controls::swatch(float x, float y, int index) {
+    for (int i = 0; i < 5; ++i) {
+        auto c = palettes[index].stops[i];
+        UINT32 rgb = UINT32(sqrtf(c.r)*255)*65536 + UINT32(sqrtf(c.g)*255)*256 + UINT32(sqrtf(c.b)*255);
+        dot(x+i*10,y,6.6f,rgb);
+    }
+}
+bool Controls::button(Action act, float x, float y, float w, float h, int i, bool on) {
+    hits.push_back({act,i,RectF(x,y,x+w,y+h)});
+    bool hover = mx >= x && mx < x+w && my >= y && my < y+h;
+    if (hover || on || menu == act)
+        box(x,y,w,h, w == h ? h*.5f : 10, on || menu == act ? 0xb7a3ff : white, hover ? .15f : .10f);
+    return hover;
+}
+Hit Controls::at(float x, float y) const {
+    for (auto it = hits.rbegin(); it != hits.rend(); ++it) {
+        auto r = it->bounds;
+        if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) return *it;
+    }
+    return {};
+}
+
+void Controls::heading(const Show&, const AudioState& audio, bool full, bool maximized) {
+    float y = 34;
+    constexpr float bars[]{4, 9, 14, 8, 4};
+    constexpr UINT32 hues[]{0x6edcff,0x8fa8ff,0xa78bff,0xd27afa,0xff8cc5};
+    for (int i = 0; i < 5; ++i) {
+        float x = 29 + 6.f*i, size = bars[i];
+        stroke(x-1.4f,y+size-1,x+1.4f,y-size+1,hues[i],3.8f);
+        dot(x-1.4f,y+size-1,1.88f,hues[i]);
+        dot(x+1.4f,y-size+1,1.88f,hues[i]);
+    }
+    float pen = 67;
+    for (int i = 0; i < 4; ++i) {
+        label(std::wstring_view(L"LUMA"+i,1),pen,y-.5f,18,3);
+        pen += std::array<float,4>{13,16,20,15}[i];
+    }
+    stroke(148,y-10,148,y+10,white,1,.21f);
+    const bool ready = audio.status == Status::listening;
+    bool automatic = pinned.id.empty();
+    float area = automatic ? 143.f : std::min(310.f, width-330.f);
+    if (!ready) area = 188;
+    float x = 162;
+    button(device,x,y-17,area,34);
+    UINT32 status = ready ? 0x65ebc3 : 0xffbb6a;
+    dot(x+16,y,7,status,.095f);
+    dot(x+16,y,3.45f,status);
+    const wchar_t* text = automatic ? L"System audio" : pinned.name.c_str();
+    if (!ready) text = audio.status == Status::connecting ? L"Connecting…" : L"Retrying audio…";
+    label(text,x+30,y-.4f,area-55,0,0xe6e6f3);
+    arrow(x+area-15,y,menu == device ? -1 : 1);
+    float strength = audio.signal.energy;
+    if (ready && strength > .005f && x+area+56 < width-(full ? 14 : 160)) {
+        for (int i = 0; i < 12; ++i) {
+            float v = audio.signal.spectrum[4+5*i];
+            float h = 2 + std::min(18.f, 22.f*v);
+            box(x+area+8+3.6f*i,y-h*.5f,2,h,1,0x87eed8,.87f);
+        }
+    }
+    if (full) return;
+    for (int i = 0; i < 3; ++i) {
+        float cx = width - 26 - 44.f*i;
+        float cy = 26;
+        auto act = std::array{close,maximize,minimize}[i];
+        bool hot = button(act,cx-18,cy-18,36,36);
+        if (i == 0) {
+            if (hot) dot(cx,cy,18,0xcc4655);
+            stroke(cx-5,cy-5,cx+5,cy+5,white,1.35f);
+            stroke(cx+5,cy-5,cx-5,cy+5,white,1.35f);
+        } else if (i == 1) {
+            float s = maximized ? 4.f : 5.f;
+            if (maximized) {
+                dc->DrawRectangle(RectF(cx-3,cy-6,cx+6,cy+3), ink(white),1.2f);
+                cx -= 1;
+                cy += 1;
+                box(cx-s,cy-s,s*2,s*2,0,0x11111f);
+            }
+            dc->DrawRectangle(RectF(cx-s,cy-s,cx+s,cy+s), ink(white),1.2f);
+        } else stroke(cx-5,cy,cx+5,cy,white,1.35f);
+    }
+}
+
+void Controls::toolbar(const Show& show, bool full) {
+    float left = roundf(width / 2 - 233);
+    float y = height - 65;
+    panel(left,y-34,466,68,34);
+    auto cx = [&](float dx) { return left + dx; };
+    auto tool = [&](Action act, float dx, std::wstring_view title, float w = 42) {
+        float x = cx(dx);
+        if (button(act,x-w*.5f,y-21,w,42) && idle > .48f && menu == none) {
+            float tw = 28.f + title.size() * 6.35f;
+            box(x-tw*.5f,y-78,tw,30,9,0x222231,.98f);
+            label(title,x-tw*.5f,y-64,tw,2,white,DWRITE_TEXT_ALIGNMENT_CENTER);
+        }
+        return x;
+    };
+    float x = tool(pause,35,show.paused ? L"Resume   Space" : L"Pause   Space",44);
+    dot(x,y,22,white);
+    if (show.paused) {
+        for (int i = 0; i < 14; ++i)
+            stroke(x-5+i,y-8+i*.57f,x-5+i,y+8-i*.57f,0x141423,1.25f);
+    } else {
+        for (int i : {-1,1}) box(x+i*4-2.1f,y-8,4.2f,16,1.35f,0x151521);
+    }
+    for (int i : {-1,1}) {
+        x = i == -1 ? tool(previous,91,L"Previous   ←") : tool(next,257,L"Next   →");
+        stroke(x-3*i,y-6,x+3.5f*i,y+.6f,white,1.95f);
+        stroke(x-3*i,y+6,x+3.5f*i,y-.6f,white,1.95f);
+    }
+    x = tool(scene,174,L"Choose scene",122);
+    sceneIcon(x-41,y,show.scene);
+    label(scenes[show.scene],x-21,y-.5f,62,1);
+    arrow(x+45,y,menu == scene ? 1 : -1);
+    stroke(cx(289),y-12,cx(289),y+12,white,1,.17f);
+    x = tool(palette,326,L"Color palette   P");
+    // Rounded color wheel, with a luminous center.
+    auto& stops = show.colors;
+    for (int i = 0; i < 80; ++i) {
+        float a = i*std::numbers::pi_v<float>/40;
+        float u = i*.0625f;
+        Color s = stops[int(u)], e = stops[(int(u)+1)%5];
+        auto channel = [u](float a, float b) { return UINT32(255*sqrtf(std::lerp(a,b,u-int(u)))); };
+        UINT32 rgb = (channel(s.r,e.r)<<16) | (channel(s.g,e.g)<<8) | channel(s.b,e.b);
+        stroke(x,y,x+11.6f*sinf(a),y+11.6f*cosf(a),rgb,1.8f);
+    }
+    for (int i = 1; i <= 10; ++i) dot(x,y,float(i),white,.09f);
+    x = tool(adjust,377,L"Adjustments   S");
+    for (int i : {-1,1}) {
+        float sy = y+i*5;
+        stroke(x-10,sy,x+10,sy,white,1.65f);
+        dot(x-4*i,sy,3.7f,white);
+        dot(x-4*i,sy,2,0x151522);
+    }
+    x = tool(fullscreen,428,full ? L"Exit full screen   F" : L"Full screen   F");
+    for (int i : {-1,1}) for (int j : {-1,1}) {
+        float a = full ? 3.5f : 9, b = full ? 9 : 3.5f;
+        stroke(x+(a+(full ? -1 : 1))*i,y+a*j,x+b*i,y+a*j,white,1.9f);
+        stroke(x+a*i,y+a*j,x+a*i,y+b*j,white,1.9f);
+    }
+    float bottom = y - 45;
+    if (menu == adjust) settings(show,std::min(width-302,cx(377)-145),bottom);
+    if (menu != palette && menu != scene) return;
+    bool colors = menu == palette;
+    int n = colors ? paletteCount : sceneCount;
+    float h = (colors ? n : 8)*42.f + 53, top = bottom - h;
+    x = cx(colors ? 210.f : 20.f);
+    panel(x,top,colors ? 224.f : 426.f,h,19);
+    label(colors ? L"Color palette" : L"Scene",x+19,top+23,165,2,muted);
+    for (int i = 0; i < n; ++i) {
+        bool on = i == (colors ? show.palette : show.scene);
+        x = cx(colors ? 210.f : 20.f+206*(i%2));
+        float cy = top+62+42*(colors ? i : i/2);
+        button(colors ? selectPalette : selectScene,x+9,cy-20,202,40,i,on);
+        if (colors) swatch(x+27,cy,i);
+        else sceneIcon(x+31,cy,i);
+        float dx = colors ? 87.f : 57.f;
+        label(colors ? palettes[i].name : scenes[i],x+dx,cy-.5f,105);
+        if (on) checkmark(x+193,cy);
+        else if (!colors) label(std::to_wstring(i+1),x+184,cy,24,2,muted);
+    }
+}
+
+void Controls::settings(const Show& show, float x, float bottom) {
+    float top = bottom - 406;
+    panel(x,top,290,406,19);
+    label(L"Adjustments",x+20,top+25,160,1);
+    button(reset,x+211,top+11,63,30);
+    label(L"Reset",x+211,top+25,63,0,accent,DWRITE_TEXT_ALIGNMENT_CENTER);
+    float values[]{show.sensitivity,show.motion,show.glow,show.psychedelia};
+    const wchar_t* names[]{L"Sensitivity",L"Motion",L"Glow",L"Psychedelia"};
+    for (int i = 0; i < 4; ++i) {
+        float y = top+62+51*i;
+        label(names[i],x+20,y,140);
+        label(std::to_wstring(lroundf(values[i]*100))+L"%",x+191,y,79,2,muted,DWRITE_TEXT_ALIGNMENT_TRAILING);
+        float pos = values[i]*124;
+        y += 21;
+        auto r = RectF(x+21,y-13,x+269,y+13);
+        hits.push_back({slider,i,r});
+        box(r.left,y-2,248,4,2,white,.18f);
+        box(r.left,y-2,pos,4,2,accent);
+        dot(r.left+pos,y,6.6f,white);
+    }
+    stroke(x+20,bottom-148,x+270,bottom-148,white,1,.11f);
+    float center = bottom-122.5f;
+    label(L"Mirrors",x+20,center,86);
+    for (int dir : {-1,1}) {
+        float cx = x+190+dir*67;
+        button(mirror,cx-16,center-16,32,32,dir);
+        stroke(cx-dir*2,center-4,cx+dir*2,center+.5f,accent,1.7f);
+        stroke(cx-dir*2,center+4,cx+dir*2,center-.5f,accent,1.7f);
+    }
+    button(mirror,x+140,center-16,100,32);
+    label(mirrors[show.mirror.mode],x+140,center,100,0,accent,DWRITE_TEXT_ALIGNMENT_CENTER);
+    stroke(x+20,bottom-97,x+270,bottom-97,white,1,.11f);
+    button(cycle,x+9,bottom-94,272,41);
+    label(L"Shuffle scenes & palettes",x+20,bottom-74,207);
+    box(x+230,bottom-84,39,21,10.5f,show.cycle ? 0x9277f4 : 0x444455);
+    dot(x+(show.cycle ? 258 : 241),bottom-73.5f,7.5f,white);
+    for (int i=0; i<3; ++i) {
+        int beats = 8 << i;
+        float left = x+15+87*i;
+        bool selected = show.cycle && show.clock.interval == beats;
+        button(cadence,left,bottom-48,84,33,beats,selected);
+        label(std::to_wstring(beats)+L" beats",left,bottom-32,84,2,selected?accent:muted,DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+}
+void Controls::devices(const AudioState& audio) {
+    float x = std::min(158.f,width-422), y = 62;
+    int n = int(outputs.size());
+    page = std::min(n, std::max(1, int((height-200)/37)));
+    offset = std::clamp(offset,0,n-page);
+    float h = 98.f + 37*page;
+    panel(x,y,404,h,18);
+    label(L"Playback device",x+20,y+23,210,2,muted);
+    if (page < n) {
+        button(scroll,x+310,y+8,36,30,-1);
+        arrow(x+328,y+23,-1);
+        button(scroll,x+350,y+8,36,30,1);
+        arrow(x+368,y+23,1);
+    }
+    std::wstring automatic = pinned.id.empty() && !audio.device.empty()
+        ? L"Default  ·  " + audio.device : L"System audio (follow default)";
+    for (int i = -1; i < page; ++i) {
+        int index = i == -1 ? -1 : i+offset;
+        float cy = i == -1 ? y+60 : y+106+i*37;
+        bool on = index == -1 ? pinned.id.empty() : outputs[index].id == pinned.id;
+        button(selectDevice,x+9,cy-18,386,36,index,on);
+        label(index == -1 ? automatic : outputs[index].name,x+20,cy-.5f,336);
+        if (on) checkmark(x+374,cy);
+    }
+    stroke(x+20,y+83,x+384,y+83,white,1,.1f);
+}
+
+void Controls::draw(ID2D1RenderTarget* target, const Show& show, const AudioState& audio,
+                    bool full, bool maximized, float alpha) {
+    hits.clear();
+    if (alpha <= 0) return;
+    opacity = alpha;
+    dc = target;
+    auto size = dc->GetSize();
+    width = size.width / scale;
+    height = size.height / scale;
+    dc->BeginDraw();
+    dc->SetTransform(Matrix3x2F::Scale(scale,scale));
+    dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    checkHR(dc->CreateSolidColorBrush(ColorF(0xffffff),&brush));
+    heading(show,audio,full,maximized);
+    toolbar(show,full);
+    if (menu == device) devices(audio);
+    brush.Reset();
+    checkHR(dc->EndDraw());
+}
+}
