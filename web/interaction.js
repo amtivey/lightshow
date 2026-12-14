@@ -51,7 +51,9 @@ class Interaction {
     };
     canvas.onpointermove=e=>{
       if (!enabled()) return;
-      if (canvas.hasPointerCapture(e.pointerId)) track(e,true);
+      // Touchscreens can implicitly capture a pointer even when the initial
+      // press only closed a menu. Only continue drags we actually started.
+      if (this.points.some(p=>p.id===e.pointerId && p.down)) track(e,true);
       else if (e.pointerType==='mouse' && !e.buttons) track(e,false);
     };
     canvas.onpointerleave=e=>{

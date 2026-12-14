@@ -31,10 +31,13 @@ test('captured touch drags track independently, handle cancellation and respect 
   canvas.onpointerdown(touch(1));
   assert.equal(input.points.length,0);
   enabled=true;
+  canvas.onpointermove(touch(1));
+  assert.equal(input.points.length,0,'closing a menu must not start a drag');
   for(let i=1;i<=5;i++) canvas.onpointerdown(touch(i));
   assert.equal(input.points.length,4);
   canvas.onpointermove({...touch(2),clientX:320});
   canvas.onpointercancel(touch(1));
+  canvas.onpointermove(touch(5));
   tick(input,120);
   assert.equal(input.points.length,3);
   assert.ok(Math.abs(input.points[0].x-.75)<.001);
