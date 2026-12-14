@@ -7,6 +7,30 @@ const source = file => readFileSync(new URL('../web/'+file,import.meta.url),'utf
 const {Sequence,colors} = runInNewContext(source('sequence.js')+'\n'+source('gpu.js')+
   '\n({Sequence, colors:Object.values(palettes)})');
 
+test('Manual and automatic mirrors skip the single top/bottom reflection',()=>{
+  const Mirrors=runInNewContext(source('mirrors.js')+'\nMirrors');
+  const mirror=new Mirrors();
+  const expected=[1,3,4,5,6,7,8,9];
+  assert.equal(Mirrors.names.length,expected.length+1);
+  for(const id of expected) {
+    mirror.select(mirror.mode+1,true);
+    assert.equal(mirror.current,id);
+  }
+  for(let i=0;i<100;i++) {
+    mirror.select(0);
+    assert.ok(expected.includes(mirror.current) && mirror.current!==9);
+    assert.notEqual(mirror.current,mirror.from);
+  }
+  const show=new Sequence(16,colors);
+  show.mirror=mirror;
+  show.sections.advance=()=>true;
+  for(let i=0;i<100;i++) {
+    show.advance(.5,true,[.2,0,0,0,0,0]);
+    const radial=mirror.from>=4 && mirror.from<=7;
+    assert.ok((radial ? [1,3] : [4,5,6,7]).includes(mirror.current));
+  }
+});
+
 test('Mood follows sustained tone and energy, with an immediate override for drops',()=>{
   for (const [band,intensity,expected] of [[3,.09,'Midnight'],[3,.33,'Tidal'],[0,.5,'Orchid'],
     [0,.9,'Ember'],[2,.65,'Honey'],[5,.75,'Glacier']]) {

@@ -119,7 +119,7 @@ static void testTiming() {
         Analyzer analyzer(48000);
         Show show;
         show.clock.interval=32;
-        show.mirror.select(5,true);
+        show.mirror.select(4,true);
         int changes=0;
         for (int frame=0;frame<240;++frame) {
             float freq=frame<120 ? 88.f : 3500.f;
@@ -161,7 +161,7 @@ static void testTiming() {
         }
         assert(family[s.scene]!=family[0] && s.palette!=0);
         auto radial = [](int id) { return id>=4 && id<=7; };
-        assert(radial(s.mirror.current)!=radial(s.mirror.from));
+        assert(s.mirror.current!=2 && radial(s.mirror.current)!=radial(s.mirror.from));
         assert(s.duration<.45f);
     }
     puts("Section changes in spectrum, level, restart and tempo passed");
@@ -173,14 +173,14 @@ static void testTiming() {
         for (int k=0; k<beats-1; ++k) mirror.advance(.5f,true);
         assert(mirror.current == before);
         mirror.advance(.5f,true);
-        assert(mirror.current != before && mirror.current >= 1 && mirror.current <= 8);
+        assert(mirror.current != before && mirror.current != 2 && mirror.current >= 1 && mirror.current <= 8);
         assert(mirror.from == before && mirror.blend == 0);
         mirror.advance(.33f,false);
         assert(mirror.blend > 0 && mirror.blend < 1);
         mirror.advance(.33f,false);
         assert(mirror.blend == 1);
     }
-    mirror.select(3,true);
+    mirror.select(2,true);
     for (int i=0; i<48; ++i) mirror.advance(.5f,true);
     assert(mirror.current==3);
     mirror.select(0);

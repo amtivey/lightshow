@@ -1,6 +1,7 @@
 // Numbers match mirrorPoint() in light.wgsl and the native renderer.
 class Mirrors {
-  static names = ['Auto','Left / right','Top / bottom','Four-way','Triad','Lotus','Sixfold','Octagon','Tiles','Off'];
+  static names = ['Auto','Left / right','Four-way','Triad','Lotus','Sixfold','Octagon','Tiles','Off'];
+  static ids = [0,1,3,4,5,6,7,8,9];
   mode = 0;
   from = 6;
   current = 6;
@@ -11,9 +12,9 @@ class Mirrors {
   select(choice,instant=false) {
     const n = Mirrors.names.length;
     this.mode = (choice+n)%n;
-    let next = this.mode;
+    let next = Mirrors.ids[this.mode];
     if (!next) {
-      do next = 1+Math.floor(Math.random()*(n-2)); while (next===this.current);
+      do next = Mirrors.ids[1+Math.floor(Math.random()*(n-2))]; while (next===this.current);
     }
     this.from = this.current;
     this.current = next;
