@@ -2,7 +2,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{background:#080912;overflow:hidden;margin:0;width:100%;height:100%;font:500 15px/1.4 "Segoe UI",system-ui,sans-serif;color:#f4f4ff}
-canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;user-select:none}
 header,.sources,.brand,.dock,button,h2,label,#meter{display:flex;align-items:center}
 .hud{position:fixed;transition:opacity .32s}
 .clean{cursor:none}

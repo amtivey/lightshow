@@ -17,7 +17,7 @@ async function webGPU(canvas, onFailure) {
   const errors = details.messages.filter(m => m.type === 'error');
   if (errors.length) throw Error(errors.map(m => m.lineNum + ' ' + m.message).join('\n'));
 
-  const floats = new Float32Array(108);
+  const floats = new Float32Array(124);
   const ids = new Uint32Array(floats.buffer,48,4);
   const sampler = device.createSampler({minFilter: 'linear', magFilter: 'linear'});
   const one = {srcFactor:'one', dstFactor:'one', operation:'add'};
@@ -86,6 +86,9 @@ async function webGPU(canvas, onFailure) {
     floats.set(s.spectrum,36);
     floats.set([fx,show.mirror.from,show.mirror.current,show.mirror.blend],100);
     floats.set([d.intensity,burst,d.dropAge,0],104);
+    floats.fill(0,108);
+    show.interaction.points.forEach(({x,y,strength,age},i)=>
+      floats.set([x,y,strength,age],108+4*i));
     const encoder = device.createCommandEncoder();
     function begin(view, load) {
       return encoder.beginRenderPass({colorAttachments:[{view,loadOp:load?'load':'clear',

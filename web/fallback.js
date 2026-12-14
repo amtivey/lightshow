@@ -190,6 +190,53 @@ function fallback(canvas) {
     reflect(w,h,9,time,1-amount);
     reflect(w,h,from,time,amount*(1-mix));
     reflect(w,h,current,time,amount*mix);
+    const contacts=show.interaction.points;
+    if (contacts.length) {
+      // The mirror pass has finished, so reuse its source as a snapshot.
+      ctx.globalAlpha=1;
+      ctx.globalCompositeOperation='copy';
+      ctx.drawImage(canvas,0,0);
+    }
+    for (const {x,y,strength,age} of contacts) {
+      screen.save();
+      screen.translate(x*w,y*h);
+      screen.globalCompositeOperation='source-over';
+      // Nested lenses approximate the continuous GPU twist.
+      for (let i=10;i>0;i--) {
+        const r=h*.034*i;
+        screen.save();
+        screen.beginPath();
+        screen.arc(0,0,r,0,2*PI);
+        screen.clip();
+        screen.globalAlpha=Math.min(.65,strength);
+        screen.rotate(strength*(2.7+.75*bass)*(1-i/11)**2);
+        screen.scale(1+.35*strength,1+.35*strength);
+        screen.drawImage(source,-x*w,-y*h);
+        screen.restore();
+      }
+      screen.globalCompositeOperation='lighter';
+      screen.strokeStyle='hsl('+(time*60+360*(x+y))+' 95% 65%)';
+      screen.shadowColor=screen.strokeStyle;
+      screen.shadowBlur=h*.02;
+      screen.lineWidth=h*.005;
+      screen.globalAlpha=.68*strength;
+      for (let j=0;j<3;j++) {
+        screen.rotate(2*PI/3);
+        screen.beginPath();
+        for (let i=0;i<=60;i++) {
+          const a=i*.085+time, r=h*.003*i*strength;
+          screen.lineTo(r*cos(a),r*sin(a));
+        }
+        screen.stroke();
+      }
+      if (age>=0 && age<1.1) {
+        screen.globalAlpha=.8*(1-age/1.1)**2;
+        screen.beginPath();
+        screen.arc(0,0,h*.69*age,0,2*PI);
+        screen.stroke();
+      }
+      screen.restore();
+    }
     screen.save();
     screen.globalCompositeOperation='source-over';
     screen.globalAlpha=.8*(1-d.intensity)**2;

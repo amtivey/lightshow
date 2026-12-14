@@ -16,6 +16,8 @@ const show = Object.assign(new Sequence(scenes.length,Object.values(palettes)),{
   time:0,age:2,glow:1,motion:1,sensitivity:1,psychedelia:1,mirror:new Mirrors()
 });
 const sound = new Sound($('#music'));
+show.interaction=new Interaction();
+window.addEventListener('blur',()=>show.interaction.release());
 let menu = '', idleTimer, noticeTimer, render;
 function notice(text) {
   $('#notice').textContent = text;
@@ -132,7 +134,11 @@ async function fullscreen() {
   } catch { notice('Full screen is unavailable in this browser window.'); }
 }
 $('#fullscreen').onclick = fullscreen;
-$('#visual').ondblclick = fullscreen;
+function bindCanvas(canvas) {
+  show.interaction.bind(canvas,()=>!menu && !show.paused);
+  canvas.ondblclick = e=>{ if (!e.sourceCapabilities?.firesTouchEvents) fullscreen(); };
+}
+bindCanvas($('#visual'));
 document.onfullscreenchange = () => {
   $('#fullscreen use').setAttribute('href',document.fullscreenElement?'#exit':'#full');
   wake();
@@ -212,6 +218,7 @@ function animate(now) {
   last = now;
   if (!show.paused) {
     const beat = sound.update(dt);
+    show.interaction.advance(dt);
     if (show.advance(dt,beat,sound.levels)) updateSelections();
     show.mirror.advance(dt,beat,show.holdMirrors);
     show.age = beat ? 0 : show.age + dt;
@@ -228,7 +235,8 @@ function useCanvas(error) {
   const old = $('#visual');
   const canvas = old.cloneNode();
   old.replaceWith(canvas);
-  canvas.ondblclick = fullscreen;
+  show.interaction.release();
+  bindCanvas(canvas);
   render = fallback(canvas);
   $('#renderer').textContent = 'Canvas 2D';
   $('#renderer').title = error.message;
