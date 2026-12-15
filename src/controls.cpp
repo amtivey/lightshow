@@ -232,20 +232,24 @@ void Controls::toolbar(const Show& show, bool full) {
     if (menu == adjust) settings(show,std::min(width-302,cx(377)-145),bottom);
     if (menu != palette && menu != scene) return;
     bool colors = menu == palette;
-    int n = colors ? paletteCount : sceneCount;
-    float h = (colors ? n : 8)*42.f + 53, top = bottom - h;
+    int n = colors ? paletteCount+2 : sceneCount;
+    float step = colors ? 38.f : 42.f;
+    float h = (colors ? n : 8)*step + 53, top = bottom - h;
     x = cx(colors ? 210.f : 20.f);
     panel(x,top,colors ? 224.f : 426.f,h,19);
-    label(colors ? L"Color palette" : L"Scene",x+19,top+23,165,2,muted);
+    label(colors ? std::wstring(L"Color palette · ")+palettes[show.palette].name : L"Scene",x+19,top+23,190,2,muted);
     for (int i = 0; i < n; ++i) {
-        bool on = i == (colors ? show.palette : show.scene);
+        int choice = colors ? i-2 : i;
+        bool on = choice == (colors ? show.colorChoice : show.scene);
         x = cx(colors ? 210.f : 20.f+206*(i%2));
-        float cy = top+62+42*(colors ? i : i/2);
-        button(colors ? selectPalette : selectScene,x+9,cy-20,202,40,i,on);
-        if (colors) swatch(x+27,cy,i);
-        else sceneIcon(x+31,cy,i);
-        float dx = colors ? 87.f : 57.f;
-        label(colors ? palettes[i].name : scenes[i],x+dx,cy-.5f,105);
+        float cy = top+62+step*(colors ? i : i/2);
+        button(colors ? selectPalette : selectScene,x+9,cy-step/2+1,202,step-2,choice,on);
+        if (colors && choice>=0) swatch(x+27,cy,choice);
+        else sceneIcon(x+31,cy,colors ? i*2 : i);
+        float dx = colors && choice>=0 ? 87.f : 57.f;
+        const wchar_t* name = !colors ? scenes[i] : choice==followMusic ? L"Follow music" :
+                              choice==shuffleColors ? L"Shuffle" : palettes[choice].name;
+        label(name,x+dx,cy-.5f,choice<0 ? 132.f : 105.f);
         if (on) checkmark(x+193,cy);
         else if (!colors) label(std::to_wstring(i+1),x+184,cy,24,2,muted);
     }
@@ -284,7 +288,7 @@ void Controls::settings(const Show& show, float x, float bottom) {
     label(mirrors[show.mirror.mode],x+140,center,100,0,accent,DWRITE_TEXT_ALIGNMENT_CENTER);
     stroke(x+20,bottom-97,x+270,bottom-97,white,1,.11f);
     button(cycle,x+9,bottom-94,272,41);
-    label(L"Shuffle scenes & palettes",x+20,bottom-74,207);
+    label(L"Shuffle scenes",x+20,bottom-74,207);
     box(x+230,bottom-84,39,21,10.5f,show.cycle ? 0x9277f4 : 0x444455);
     dot(x+(show.cycle ? 258 : 241),bottom-73.5f,7.5f,white);
     for (int i=0; i<3; ++i) {

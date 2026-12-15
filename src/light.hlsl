@@ -272,7 +272,7 @@ float3 paint(float2 p) {
         float haze = sin(arm+.24*sin(q.x*14+t)+.23*sin(q.y*18));
         float density = (.12+.77*ridge(haze,.33+.13*mid))*exp(-1.8*d);
         col = pigment(.48+.48*cos(arm*.666667+d*4))*density;
-        col += float3(1,.65,.27)*1.7*exp(-11*d/(1+.36*kick));
+        col += pigment(.94)*1.7*exp(-11*d/(1+.36*kick));
         for (int j=0;j<3;j++) {
             float2 stars = spin(q,phase*(.27+.13*float(j)))*(28+float(j)*31);
             float seed = hash(dot(floor(stars),float2(29.13,113.9)));
@@ -409,10 +409,6 @@ float2 reflectUV(float2 p) {
     float2 uv = .5 + .5*p/float2(aspect,1);
     return 1 - abs(frac(uv*.5)*2 - 1);
 }
-float3 spectrumColor(float phase) {
-    float3 wheel = saturate(abs(frac(phase + float3(0,.666667,.333333))*6 - 3) - 1);
-    return .003 + .997*wheel*wheel;
-}
 float3 sampleLight(float2 uv) {
     float3 core = source.SampleLevel(linearClamp,uv,0).rgb;
     float3 haze = blur.SampleLevel(linearClamp,uv,0).rgb;
@@ -422,7 +418,6 @@ float3 sampleLight(float2 uv) {
 float3 trip(float2 p, float mode) {
     float2 q = mirrorPoint(p,mode);
     float r = length(p * float2(aspect,1));
-    float wave = sin(6*q.x - 3*q.y + t*.82) + cos(7*q.y + t*.57);
     float ripple = .025*sin(r*11 - t*1.52) + .03*pulse(r*.6);
     q *= 1 + ripple*psychedelia;
     float2 uv = reflectUV(q);
@@ -433,24 +428,7 @@ float3 trip(float2 p, float mode) {
     float2 echo = float2(q.x*cos(a)-q.y*sin(a), q.x*sin(a)+q.y*cos(a));
     echo = echo*(1.39 + .11*bass) + float2(.27*sin(.54*t), .23*cos(.41*t));
     float3 ghost = sampleLight(reflectUV(echo));
-    float tint = .079*t + .45*r + .21*wave + .22*q.y + .031*high;
-    float luminance = max(mainLight.r,max(mainLight.g,mainLight.b));
-    float hue = atan2(1.732*(mainLight.g - mainLight.b),
-                      2*mainLight.r - mainLight.g - mainLight.b + .000001) / tau;
-    float phase = tint + hue + .065*log2(1+4*luminance);
-    float3 color = spectrumColor(phase)*luminance;
-    float glowPeak = max(ghost.r,max(ghost.g,ghost.b));
-    float3 trails = spectrumColor(phase + .37 + .16*sin(5*r+t)) * glowPeak;
-    float strength = saturate(psychedelia);
-    float3 lights = lerp(mainLight, color*1.34, .956*strength);
-    lights += trails * (.33 + .13*high) * psychedelia;
-
-    // Interference contours pick out a finer set of moving rings between beats.
-    float contour = wave + 1.3*sin(7*r - t*.58 + wave*.82) + .42*cos(12*q.x+t);
-    float lineGlow = exp2(-sq(14*sin(contour*2.2 + t*.43)));
-    float mist = (.027 + .028*mid) * (1 + .64*cos(3*contour));
-    lights += spectrumColor(tint + .43) * (.14*lineGlow + mist) * psychedelia * psychedelia;
-    return lights;
+    return mainLight + ghost*(.16 + .09*high)*psychedelia;
 }
 float4 finalPS(Quad i) : SV_Target {
     float2 p = i.uv * 2 - 1;
@@ -476,7 +454,7 @@ float4 finalPS(Quad i) : SV_Target {
     if (burst>.001) {
         float angle = atan2(world.y,world.x+.00001);
         float rays = pow(abs(cos(21*angle+2*sin(8*angle+radius*4-t))),16);
-        light += spectrumColor(radius*.44+angle*3/tau+t*.22)*
+        light += pigment(.81+.17*cos(radius*4-t))*
             (shock*(.13+.63*ridge(front,.022))+.39*burst*rays*smoothstep(.06,.7,radius));
     }
     float mask = 1 - .33 * smoothstep(.25, 1.9, dot(p, p));
