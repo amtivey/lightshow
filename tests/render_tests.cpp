@@ -40,6 +40,27 @@ static int run() {
     }
     show.change(0,true);
     show.time = 5.2;
+    // Check the final pixels, including the psychedelic post-processing pass.
+    // A rainbow overlay can hide a correct palette in the constant buffer.
+    show.paused = true;
+    show.mirror.select(5,true);
+    for (int id : {tidal,ember}) {
+        show.setPalette(id);
+        gfx.render(show);
+        gfx.readPixels([id](BYTE* pixels, UINT pitch, UINT w, UINT h) {
+            uint64_t red=0, green=0;
+            for (UINT y=0; y<h; ++y) for (UINT x=0; x<w; ++x) {
+                const BYTE* bgra = pixels+y*pitch+x*4;
+                green += bgra[1];
+                red += bgra[2];
+            }
+            assert(id==tidal ? green>red*1.2 : red>green*1.2);
+        });
+    }
+    puts("Tidal and Ember retain their dominant colors after post-processing");
+    show.setPalette(tidal);
+    show.setPalette(followMusic);
+    show.paused = false;
     for (int m=1; m<mirrorCount; ++m) {
         show.mirror.select(m,true);
         gfx.render(show);

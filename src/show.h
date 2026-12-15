@@ -14,11 +14,13 @@ struct Palette {
 };
 
 inline constexpr Palette palettes[]{
-    {L"Prism",  {{.001f,.98f,1}, {.035f,.19f,1}, {.51f,.05f,1}, {1,.018f,.23f}, {1,.48f,.021f}}},
-    {L"Tidal",  {{.02f,.12f,1}, {.003f,.43f,1}, {.008f,1,.91f}, {.035f,.88f,.48f}, {.47f,1,.56f}}},
-    {L"Ember",  {{.66f,.012f,.14f}, {1,.04f,.05f}, {1,.20f,.015f}, {1,.51f,.045f}, {1,.87f,.33f}}},
-    {L"Orchid", {{.25f,.04f,1}, {.65f,.04f,1}, {1,.04f,.55f}, {1,.1f,.24f}, {1,.44f,.37f}}},
-    {L"Glacier",{{.018f,.19f,.8f}, {.13f,.52f,1}, {.87f,.97f,1}, {.15f,.68f,1}, {.11f,.22f,.91f}}}
+    {L"Prism", {{.001f,.98f,1}, {.035f,.19f,1}, {.51f,.05f,1}, {1,.018f,.23f}, {1,.48f,.021f}}},
+    {L"Tidal", {{.004f,.06f,.13f}, {.008f,.24f,.31f}, {.015f,.57f,.54f}, {.18f,.86f,.68f}, {.72f,1,.87f}}},
+    {L"Ember", {{.22f,.002f,.012f}, {.65f,.009f,.006f}, {1,.062f,.005f}, {1,.32f,.02f}, {1,.78f,.29f}}},
+    {L"Orchid", {{.045f,.009f,.15f}, {.19f,.035f,.42f}, {.49f,.09f,.52f}, {.86f,.24f,.55f}, {1,.65f,.71f}}},
+    {L"Glacier", {{.01f,.07f,.26f}, {.025f,.26f,.68f}, {.12f,.59f,.94f}, {.46f,.86f,1}, {.9f,.98f,1}}},
+    {L"Midnight", {{.009f,.012f,.075f}, {.026f,.04f,.18f}, {.072f,.12f,.37f}, {.16f,.28f,.53f}, {.4f,.57f,.81f}}},
+    {L"Honey", {{.15f,.034f,.009f}, {.41f,.12f,.028f}, {.74f,.32f,.069f}, {.97f,.62f,.24f}, {1,.89f,.59f}}},
 };
 inline constexpr const wchar_t* scenes[]{L"Silk", L"Halo", L"Rush", L"Terrain",
     L"Julia", L"Plasma", L"Galaxy", L"Crystal", L"Aurora", L"Orbit", L"Hive", L"Ripple", L"Nebula", L"Laser", L"Coral", L"Torus"};
@@ -204,8 +206,42 @@ struct Dynamics {
     float drive() const { return .08f+1.13f*intensity+.33f*burst; }
 };
 
+enum PaletteId { prism, tidal, ember, orchid, glacier, midnight, honey };
+enum ColorChoice { followMusic = -2, shuffleColors = -1 };
+
+struct Mood {
+    float bass=0, brightness=0, energy=0, pace=0, held=0, cooldown=0;
+    int candidate=-1;
+
+    int advance(const Signal& s, const Dynamics& dynamics, bool beat, float dt) {
+        const auto& [sub,low,body,mid,high,air]=s.levels;
+        float total=sub+low+body+mid+high+air;
+        float a=1-std::exp(-dt/.85f);
+        bool audible=total>.0004f;
+        bass+=a*((audible ? (sub+.65f*low)/total : 0)-bass);
+        brightness+=a*((audible ? (high+air+.28f*mid)/total : 0)-brightness);
+        energy+=a*((audible ? dynamics.intensity : 0)-energy);
+        pace=pace*std::exp(-dt/1.5f)+(beat ? 1/1.5f : 0);
+        cooldown=std::max(0.f,cooldown-dt);
+        bool drop=dynamics.burst>.6f;
+        int next=drop ? ember
+            : energy<.24f ? midnight
+            : brightness>.35f ? glacier
+            : bass>.42f && energy>.67f ? ember
+            : bass>.34f ? orchid
+            : pace>1.8f && energy>.52f ? honey
+            : brightness>.16f || energy<.43f ? tidal : honey;
+        if (next!=candidate) { candidate=next; held=0; }
+        held+=dt;
+        if (drop || (!cooldown && held>.85f && (beat || next==midnight || held>1.45f))) return next;
+        return -1;
+    }
+};
+
 struct Show {
-    int scene = 0, palette = 0;
+    int scene = 0, palette = tidal, colorChoice = followMusic;
+    Mood mood;
+    float colorProgress=1, colorDuration=1;
     float sensitivity = 1, motion = 1, glow = 1, psychedelia = 1;
     Mirrors mirror;
     bool paused = false, cycle = true;
@@ -218,7 +254,7 @@ struct Show {
     Shuffle sceneBag, paletteBag;
     std::minstd_rand rng{std::random_device{}()};
     std::array<float,sceneCount> weights{1}, startWeights{};
-    std::array<Color,5> colors = std::to_array(palettes[0].stops), startColors{};
+    std::array<Color,5> colors = std::to_array(palettes[tidal].stops), startColors{};
     float progress = 1, duration = 1;
     Signal signal{};
 
@@ -227,30 +263,40 @@ struct Show {
         float u = progress*progress*(3 - 2*progress);
         for (int i = 0; i < sceneCount; ++i)
             weights[i] = std::lerp(startWeights[i],float(i == scene),u);
+    }
+    void fadeColors(float dt) {
+        colorProgress = std::min(1.f,colorProgress + dt/colorDuration);
+        float u = colorProgress*colorProgress*(3 - 2*colorProgress);
         for (size_t i = 0; i < colors.size(); ++i) {
             auto a = startColors[i], b = palettes[palette].stops[i];
             colors[i] = {std::lerp(a.r,b.r,u),std::lerp(a.g,b.g,u),std::lerp(a.b,b.b,u)};
         }
     }
-    void transition(int nextScene, int nextPalette, bool instant = false) {
+    void changePalette(int next, float seconds) {
+        startColors = colors;
+        palette = next;
+        colorDuration = seconds;
+        colorProgress = paused ? 1.f : 0.f;
+        fadeColors(0);
+    }
+    void transition(int nextScene, bool instant = false) {
         // Snapshot the visible mix so that even rapid manual changes stay continuous.
         startWeights = weights;
-        startColors = colors;
         scene = nextScene;
-        palette = nextPalette;
         progress = (paused || instant) ? 1.f : 0.f;
         duration = 2 * clock.period;
         fade(0);
     }
     void change(int index, bool instant = false) {
         sceneBag = {};
-        transition((index + sceneCount) % sceneCount,palette,instant);
+        transition((index + sceneCount) % sceneCount,instant);
         clock.restart();
     }
     void setPalette(int index) {
         paletteBag = {};
-        transition(scene,index);
-        clock.restart();
+        colorChoice = index;
+        if (index == followMusic) mood.cooldown = 0;
+        else changePalette(index == shuffleColors ? paletteBag.pick(palette,paletteCount,rng) : index,2*clock.period);
     }
     void advance(const Signal& input, float dt) {
         bool beat = input.beats > previous;
@@ -260,13 +306,19 @@ struct Show {
         dynamics.advance(signal,dt);
         beatAge = beat ? 0 : beatAge + dt;
         if (progress < 1) fade(dt);
+        if (colorProgress < 1) fadeColors(dt);
+        int target = mood.advance(signal,dynamics,beat,dt);
+        if (colorChoice == followMusic && dynamics.elapsed>0 && target>=0 && target!=palette) {
+            changePalette(target,dynamics.burst>.6f ? .32f : std::max(1.2f,clock.period*3));
+            mood.cooldown=2.8f;
+        }
         bool major = sections.advance(signal,beat,dt) && cycle;
         bool scheduled = clock.advance(dt,beat,cycle);
         if (major || scheduled) {
-            constexpr int warmth[]{0,1,2,2,1};
+            constexpr int warmth[]{0,1,2,2,1,1,2};
+            static_assert(std::size(warmth)==paletteCount);
             int nextScene = sceneBag.pick(scene,sceneCount,rng,major ? family : nullptr);
-            int nextPalette = paletteBag.pick(palette,paletteCount,rng,major ? warmth : nullptr);
-            transition(nextScene,nextPalette);
+            transition(nextScene);
             if (major) {
                 duration = std::clamp(clock.period*.65f,.18f,.42f);
                 clock.restart();
@@ -277,6 +329,8 @@ struct Show {
                     mirror.mode = 0;
                 }
             }
+            if (colorChoice == shuffleColors)
+                changePalette(paletteBag.pick(palette,paletteCount,rng,major ? warmth : nullptr),duration);
         }
         // Give the scene change room to breathe before folding the screen again.
         bool nearChange = cycle && clock.age < 1.5f && clock.count >= clock.interval - 2;

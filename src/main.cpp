@@ -97,6 +97,8 @@ class App {
             case selectDevice:
                 ui.pinned = index < 0 ? Output{} : ui.outputs.at(index);
                 audio.select(ui.pinned.id);
+                show.dynamics = {};
+                show.mood = {};
                 show.clock.restart();
                 break;
             case device: case adjust: case palette: case scene:
@@ -121,6 +123,7 @@ class App {
             case reset:
                 show.sensitivity = show.motion = show.glow = show.psychedelia = 1;
                 show.mirror = Mirrors{};
+                show.setPalette(followMusic);
                 show.clock = {};
                 show.cycle = true;
                 ui.menu = adjust;

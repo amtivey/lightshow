@@ -100,6 +100,32 @@ static int testEndpoint() {
 
 static void testTiming() {
     {
+        Show show;
+        Signal s{};
+        assert(show.colorChoice==followMusic && show.palette==tidal);
+        s.levels[2]=.002f;
+        for (int i=0;i<350;++i) show.advance(s,.01f);
+        assert(show.palette==midnight);
+        s.levels[0]=.3f;
+        for (int i=0;i<12;++i) show.advance(s,.01f);
+        assert(show.palette==ember && show.colorDuration==.32f);
+        show.change(5);
+        for (int i=0;i<40;++i) show.advance(s,.01f);
+        assert(show.colorProgress==1 && show.colors[2].r==palettes[ember].stops[2].r);
+        show.setPalette(orchid);
+        s.levels[0]=0;
+        s.levels[5]=.25f;
+        for (int i=0;i<600;++i) {
+            if (i%50==0) ++s.beats;
+            show.advance(s,.01f);
+        }
+        assert(show.palette==orchid);
+        show.setPalette(followMusic);
+        show.advance(s,.01f);
+        assert(show.palette==glacier);
+        puts("Mood, bass-drop override, independent fades and manual palette lock passed");
+    }
+    {
         Dynamics d;
         Signal s{};
         s.levels[3]=.002f;
@@ -159,7 +185,7 @@ static void testTiming() {
             }
             s.advance(input,.01f);
         }
-        assert(family[s.scene]!=family[0] && s.palette!=0);
+        assert(family[s.scene]!=family[0]);
         auto radial = [](int id) { return id>=4 && id<=7; };
         assert(s.mirror.current!=2 && radial(s.mirror.current)!=radial(s.mirror.from));
         assert(s.duration<.45f);
@@ -192,9 +218,10 @@ static void testTiming() {
         Show show;
         Signal signal;
         show.clock.interval = interval;
+        show.colorChoice = shuffleColors;
         auto beat = [&] { ++signal.beats; show.advance(signal,period); };
         beat(); // The first onset anchors the count.
-        int scenesSeen = 1, palettesSeen = 1;
+        int scenesSeen = 1, palettesSeen = 1 << show.palette;
         for (int i = 1; i <= 40; ++i) {
             int scene = show.scene, palette = show.palette;
             for (int n = 0; n < interval-1; ++n) beat();
