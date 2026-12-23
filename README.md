@@ -14,6 +14,26 @@ Both versions default to **Follow music**. They estimate mood from sustained ene
 
 Press **S** for settings, **F** for fullscreen and **A** to toggle automatic scene changes. Run `node web.mjs --pack` to generate a standalone `Luma.html`.
 
+Press **V** once from Off to select **Auto**, or use **Adjustments → Dancers**. Auto brings dancers in for short phrases, leaves breaks for the lightshow and responds immediately to a bass drop. It runs independently of scene shuffle. Press **V** again to cycle through Solo (yellow echo), Mirrors, Pop (palette tiles), Trio (red backlight), Stage (reflected spotlights), Haze (blue fog) and Off. Clicking the mode name turns the dancers off.
+
+Solo, Haze and Pop shuffle through all three dancers on entry and morph between outlines every 16 detected beats. In Trio and Stage, the first big bass drop and every other one after it pick a random leader from a shuffled bag. The other dancers follow her tracked joints for one beat. As rings contract, the trio cuts directly to a single six-arm silhouette for six beats. Bass stretches the delay between arm pairs from 0.14 to 0.30 beats. Bass and treble widen the spread. On the eighth beat, the rings burst outward in a flare as the dancers reappear in new lanes and blend back into independent routines. These changes also apply in Auto.
+
+Pop alternates mixed and single-dancer grids. Each phrase shuffles between four diagonal sweeps, rings radiating from the centre and rings contracting inward. A 2×2 grid uses a diagonal until it subdivides because all four tiles are equally far from the centre. A big bass drop locks every tile to the lead dancer’s movement for two beats, then restores the ripple over one beat. Auto keeps an active Pop grid on screen for the handoff.
+
+Once every three 16-beat Pop phrases, the grid doubles on beats three, four and five, then steps back down. A 2×2 grid reaches 16×16 and a 3×2 grid reaches 24×16. Auto carries the pattern across separate Pop appearances.
+
+Psychedelia scales dancer blur, trails and the contraction pulse. Set it to zero to disable those effects, the overlap, stutters, reversals and solo morphs while keeping the leader and followers side by side until the lane change. Glow controls trail and echo brightness. Sensitivity scales the response to sound. Motion changes playback speed. The duration of the group formation follows the song tempo.
+
+After regenerating the contours, run `python tools/steps.py build/pose.task` to rebuild `web/steps.js` for both renderers. The tracker measures the traced frames, including the loop transitions. It smooths occlusions and samples each 16-beat loop at 256 points. Side-on poses and hidden limbs are estimates.
+
+Bass drops repeat a quarter-beat slice. Strong beats can briefly reverse playback or repeat the slice, with a cooldown between edits. The dancers resume together on the next beat. Kicks leave fading trails, and treble and bass bursts soften the edges.
+
+## Dance footage
+
+Trio and Stage run three different performances on the same 16-beat clock. The left dancer comes from [RDNE Stock project’s window performance](https://www.pexels.com/video/silhouette-of-a-woman-dancing-8111663/). The centre dancer uses [Andres Daza’s red studio performance](https://www.pexels.com/video/a-woman-in-red-standing-in-front-of-a-red-light-19192489/). The right dancer and Mirrors use [Katrin Bolovtsova’s pink studio performance](https://www.pexels.com/video/a-woman-dancing-in-pink-background-7669041/). All three clips are from [Pexels](https://www.pexels.com/license/). The app includes vector contours and movement offsets. MediaPipe tracks joints offline. Luma varies the weight shift, shoulder rotation and elbow flexion with the beat and intensity. When a wrist is hidden or tracking confidence falls, the arm follows the recorded contour more closely.
+
+To regenerate the contours, install Python with `mediapipe opencv-contrib-python` and `numpy`, then run `python tools/trace.py build/7669041.mp4 build/19192489.mp4 build/pose.task` using the portrait clips at 30 and 23.98 fps respectively. Run `python tools/window_dance.py build/8111663.mp4 build/pose.task` for the 30 fps window clip. Save the [MediaPipe Pose Landmarker Full model](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task) as `build/pose.task` first. The tracer uses optical flow for intermediate poses and loop transitions. It extends cropped wrists in the pink clip along the direction of the forearm.
+
 ## Run on Windows
 
 Install Visual Studio with the Desktop development with C++ workload and Windows SDK. Run `build.cmd`, then launch `Luma.exe`. The native version uses Direct3D 11 and WASAPI loopback to follow playback on the selected output devices.

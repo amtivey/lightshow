@@ -61,7 +61,7 @@ h2{font-size:13px;margin:4px 10px 10px;color:#bbbbd0;font-weight:600;justify-con
 .mirror-row span{margin-right:auto}
 .mirror-row button{width:30px;height:32px;padding:0;justify-content:center;color:var(--accent)}
 .mirror-row svg{width:17px;height:17px}
-#mirror{width:97px;font-size:13px}
+#dance,#mirror{width:97px;font-size:13px}
 .brand{filter:drop-shadow(0 1px 7px #050514)}
 #settings h2{margin:0 0 8px;font-size:15px;color:inherit}
 #reset{color:var(--accent);width:auto;padding:0 8px;font-size:13px;height:30px;margin-right:-8px}

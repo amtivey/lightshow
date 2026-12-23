@@ -8,7 +8,8 @@ cbuffer Frame : register(b0) {
     float4 colors[5];
     float4 spectrum[16];
     float psychedelia, oldMirror, newMirror, blend;
-    float intensity, burst, dropAge, padding;
+    float intensity, burst, dropAge, dancers;
+    float danceOpacity, danceBlur, tileScale, ripple;
 };
 
 static const float tau = 6.28318530718;
@@ -409,10 +410,107 @@ float2 reflectUV(float2 p) {
     float2 uv = .5 + .5*p/float2(aspect,1);
     return 1 - abs(frac(uv*.5)*2 - 1);
 }
-float3 sampleLight(float2 uv) {
+Texture2D figure : register(t2);
+float mist(float2 pos) {
+    float n = dot(floor(pos),float2(1,157));
+    float2 f = smoothstep(0,1,frac(pos));
+    return lerp(lerp(hash(n),hash(n+1),f.x),lerp(hash(n+157),hash(n+158),f.x),f.y);
+}
+float3 dancersAt(float2 uv, float3 base, float mirror) {
+    float3 original = base;
+    float ratio = aspect;
+    float3 tint = colors[3].rgb;
+    float3 paper = colors[1].rgb;
+    float2 tileOffset=0, tileSize=1;
+    if (mirror == 1) { ratio *= .5; }
+    if (dancers == 3) {
+        float cols = clamp(round(1.55*ratio),1,8);
+        float2 dims=float2(cols,2)*tileScale;
+        float2 grid = uv*dims;
+        float2 cell = floor(grid);
+        uint slot;
+        if (ripple>=4 && any(dims>2)) {
+            float r=length(2*cell+1-dims);
+            float inner=length(fmod(dims+1,2));
+            float outer=length(dims-1);
+            slot=uint(.5+5*(r-inner)/(outer-inner));
+            if (ripple==5) slot=5-slot;
+        } else {
+            float2 p=cell;
+            if (uint(ripple)%2==1) p.x=dims.x-1-p.x;
+            if (ripple>=2) p.y=dims.y-1-p.y;
+            slot=uint(p.x+2*p.y)%6;
+        }
+        tileOffset=float2(slot%3,slot/3);
+        tileSize=float2(1./3.,.5);
+        uv = frac(grid);
+        ratio *= 2/cols;
+        float index = cell.x+cell.y*3;
+        tint = colors[uint(index)%5].rgb;
+        paper = colors[(uint(index)+2)%5].rgb;
+        if (uint(index)%2 == 1) { uv.x = 1-uv.x; }
+        base = base*.56 + (.24+intensity*.43)*paper;
+    }
+    float2 q = (uv-.5)*float2(ratio,1);
+    float scale = min(1.,ratio/.80);
+    if (dancers == 4 || dancers == 5) { scale = min(1.,ratio/1.78); }
+    if (dancers == 5) { scale *= .78; }
+    float2 local = q*float2(.5625,1)/scale+.5;
+    float floorY = 514./540.;
+    float reflection = max(0.,local.y-floorY);
+    if (dancers == 5) {
+        local.y -= 2*reflection;
+        float dx = abs(local.x-.5);
+        float2 beam = float2(min(dx,abs(dx-.3))*10,(local.y-.69)*2);
+        float spotlight = exp(-dot(beam,beam)*1.6);
+        float gray = dot(base,float3(.3,.6,.1));
+        base = float3(1,1,1)*spotlight*(1.7+intensity+min(gray,2.)*.28)*exp(-reflection*17);
+    }
+    if (dancers == 4) {
+        float red = .32+.65*exp(-dot(q,q)*3)+.22*sin(q.x*5+q.y*7+t);
+        base = (base*.16+float3(1,.001,.076)*red)*(.55+.65*intensity);
+    }
+    if (dancers == 6) {
+        float2 cloud = q*5+float2(.17*t,.31*t);
+        float noise = mist(cloud)+.54*mist(cloud*2.2)+.29*mist(cloud*5)+.16*mist(cloud*11);
+        float fog = exp(-dot(q,q)*11)*noise*noise*(.48+intensity+.27*kick);
+        base = float3(.001,.53,1.24)*fog+float3(.1,.13,.16)*fog*fog+base*.043;
+    }
+    if (dancers==3) local=(clamp(local,.009,.991)+tileOffset)*tileSize;
+    float3 mask = figure.SampleLevel(linearClamp,local,0.0).rgb;
+    if (danceBlur > .035) {
+        float2 dx = float2(.0046,0)*danceBlur*tileSize;
+        float2 dy = float2(0,.006)*danceBlur*tileSize;
+        float3 soft = (figure.SampleLevel(linearClamp,local+dx,0.0).rgb + figure.SampleLevel(linearClamp,local-dx,0.0).rgb +
+            figure.SampleLevel(linearClamp,local+dy,0.0).rgb + figure.SampleLevel(linearClamp,local-dy,0.0).rgb +
+            figure.SampleLevel(linearClamp,local+dx+dy,0.0).rgb + figure.SampleLevel(linearClamp,local-dx-dy,0.0).rgb +
+            figure.SampleLevel(linearClamp,local+dx-dy,0.0).rgb + figure.SampleLevel(linearClamp,local-dx+dy,0.0).rgb)*.125;
+        mask = lerp(mask,soft,.78*danceBlur);
+    }
+    float3 ink = float3(.023,.019,.022);
+    if (dancers == 1) {
+        float3 wash = lerp(float3(.96,1,.82),float3(.81,1,.044),saturate(uv.y*.68+uv.x*.43));
+        base = base*.26 + wash*(.89+intensity*.42);
+        base = lerp(base,float3(.91,1.06,.035),mask.y);
+    } else if (dancers == 3) {
+        ink = tint*(.49+.91*intensity);
+    } else {
+        ink *= .11;
+    }
+    float3 trailColor = float3(.065,.57,.91)+tint*.65;
+    if (dancers == 5) { trailColor = float3(.27,.27,.27); }
+    base = lerp(base,trailColor,mask.z);
+    if (dancers == 4 || dancers == 5) base += mask.y*(float3(1.5,1.24,.95)+tint*.6);
+    return lerp(original,lerp(base,ink,mask.x),danceOpacity);
+}
+float3 sampleLight(float2 uv, float mirror) {
     float3 core = source.SampleLevel(linearClamp,uv,0).rgb;
     float3 haze = blur.SampleLevel(linearClamp,uv,0).rgb;
-    return core*1.48 + haze*.33*glow;
+    float3 base = core*1.48 + haze*.33*glow;
+    if (dancers == 2 && mirror != 1 && mirror != 3) {
+        base = dancersAt(uv,base,mirror);
+    }
+    return base;
 }
 
 float3 trip(float2 p, float mode) {
@@ -421,13 +519,20 @@ float3 trip(float2 p, float mode) {
     float ripple = .025*sin(r*11 - t*1.52) + .03*pulse(r*.6);
     q *= 1 + ripple*psychedelia;
     float2 uv = reflectUV(q);
-    float3 mainLight = sampleLight(uv);
+    float3 mainLight = sampleLight(uv,mode);
+    // Keep the whole pose inside each half or quadrant as the camera drifts.
+    if (dancers == 2 && (mode == 1 || mode == 3)) {
+        float2 tile = .5+.5*p;
+        tile.x = abs(p.x);
+        if (mode == 3) { tile.y = abs(p.y); }
+        mainLight = dancersAt(tile,mainLight,mode);
+    }
 
     // A second, oppositely turning image echoes the bright threads in the gaps.
     float a = .48 + .31*cos(t*.47) + .12*sin(3*r - t*.35);
     float2 echo = float2(q.x*cos(a)-q.y*sin(a), q.x*sin(a)+q.y*cos(a));
     echo = echo*(1.39 + .11*bass) + float2(.27*sin(.54*t), .23*cos(.41*t));
-    float3 ghost = sampleLight(reflectUV(echo));
+    float3 ghost = sampleLight(reflectUV(echo),mode);
     return mainLight + ghost*(.16 + .09*high)*psychedelia;
 }
 float4 finalPS(Quad i) : SV_Target {
@@ -440,14 +545,14 @@ float4 finalPS(Quad i) : SV_Target {
     p = world/float2(aspect,1)/(1+.32*burst+.18*shock);
     float3 light;
     if (psychedelia <= 0) {
-        light = sampleLight(.5+.5*p);
+        light = sampleLight(.5+.5*p,9);
     } else {
         light = trip(p,newMirror);
         if (blend < 1) {
             light = lerp(trip(p,oldMirror),light,smoothstep(0,1,blend));
         }
         if (psychedelia < .5) {
-            light = lerp(sampleLight(.5+.5*p),light,smoothstep(0,.5,psychedelia));
+            light = lerp(sampleLight(.5+.5*p,9),light,smoothstep(0,.5,psychedelia));
         }
     }
     light *= .14 + 1.17*intensity + .44*burst + .5*shock;
@@ -457,6 +562,7 @@ float4 finalPS(Quad i) : SV_Target {
         light += pigment(.81+.17*cos(radius*4-t))*
             (shock*(.13+.63*ridge(front,.022))+.39*burst*rays*smoothstep(.06,.7,radius));
     }
+    if (dancers == 1 || dancers >= 3) light = dancersAt(i.uv,light,9);
     float mask = 1 - .33 * smoothstep(.25, 1.9, dot(p, p));
     light *= mask;
     float lum = max(light.r, max(light.g,light.b));

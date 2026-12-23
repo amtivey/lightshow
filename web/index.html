@@ -59,15 +59,21 @@
   <section class="panel" id="palettes" hidden><h2>Color palette</h2></section>
   <section class="panel" id="settings" hidden>
     <h2>Adjustments<button id="reset">Reset</button></h2>
-    <label>Sensitivity<output></output><input type="range" id="sensitivity" min="0" max="200" value="100"></label>
-    <label>Motion<output></output><input type="range" id="motion" min="0" max="200" value="100"></label>
-    <label>Glow<output></output><input type="range" id="glow" min="0" max="200" value="100"></label>
-    <label>Psychedelia<output></output><input type="range" id="psychedelia" min="0" max="200" value="100"></label>
+    <label title="Audio response, including dancer movement and effects">Sensitivity<output></output><input type="range" id="sensitivity" min="0" max="200" value="100"></label>
+    <label title="Scene and independent dance playback speed">Motion<output></output><input type="range" id="motion" min="0" max="200" value="100"></label>
+    <label title="Bloom and dancer trail brightness">Glow<output></output><input type="range" id="glow" min="0" max="200" value="100"></label>
+    <label title="Mirrors, blur and trails. Set to zero to disable dancer effects.">Psychedelia<output></output><input type="range" id="psychedelia" min="0" max="200" value="100"></label>
     <div class="mirror-row">
       <span>Mirrors</span>
       <button id="prevMirror" title="Previous mirror"><svg><path d="M15 6l-6 6 6 6"/></svg></button>
       <button id="mirror" title="Shuffle and return to Auto (M)">Auto</button>
       <button id="nextMirror" title="Next mirror"><svg><path d="M9 6l6 6-6 6"/></svg></button>
+    </div>
+    <div class="mirror-row">
+      <span>Dancers</span>
+      <button id="prevDance" title="Previous dancer mode"><svg><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button id="dance" title="Turn dancers off">Off</button>
+      <button id="nextDance" title="Next dancer mode (V)"><svg><path d="M9 6l6 6-6 6"/></svg></button>
     </div>
     <label>Shuffle scenes<input type="checkbox" id="cycle" checked></label>
     <div class="cadence" role="group" aria-label="Shuffle interval">
@@ -80,6 +86,11 @@
 </nav>
 <div id="notice" role="status" hidden></div>
 <audio id="music" preload="none" loop src="demo.mp3"></audio>
+<script src="dance.js"></script>
+<script src="pose.js"></script>
+<script src="window.js"></script>
+<script src="unison.js"></script>
+<script src="steps.js"></script>
 <script src="gpu.js"></script>
 <script src="mirrors.js"></script>
 <script src="sequence.js"></script>

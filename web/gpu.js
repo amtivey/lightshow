@@ -19,7 +19,7 @@ async function webGPU(canvas, onFailure) {
   const errors = details.messages.filter(m => m.type === 'error');
   if (errors.length) throw Error(errors.map(m => m.lineNum + ' ' + m.message).join('\n'));
 
-  const floats = new Float32Array(108);
+  const floats = new Float32Array(112);
   const ids = new Uint32Array(floats.buffer,48,4);
   const sampler = device.createSampler({minFilter: 'linear', magFilter: 'linear'});
   const one = {srcFactor:'one', dstFactor:'one', operation:'add'};
@@ -50,6 +50,11 @@ async function webGPU(canvas, onFailure) {
     return {uniform,threads:bind(field,{0:{buffer:uniform}}),stars:bind(dust,{0:{buffer:uniform}}),
             art:bind(art,{0:{buffer:uniform}})};
   });
+  const pose=dancerMask();
+  const figure=device.createTexture({
+    size:[960,540],format:'rgba8unorm',
+    usage:GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+  });
   let textures = [], passes, lights, combine;
   function resize(w,h) {
     for (const tex of textures) tex.destroy();
@@ -71,7 +76,7 @@ async function webGPU(canvas, onFailure) {
     }
     for (let i=1;i<views.length;i++) bloom(down,views[i-1],views[i]);
     for (let i=views.length-2;i>0;i--) bloom(up,views[i+1],views[i]);
-    combine = bind(final,{0:{buffer:layers[0].uniform},1:lights,2:views[1],3:sampler});
+    combine = bind(final,{0:{buffer:layers[0].uniform},1:lights,2:views[1],3:sampler,4:figure.createView()});
   }
   return function render(show, s) {
     const pixelScale = Math.min(devicePixelRatio, Math.sqrt(4600000 / (innerWidth*innerHeight)));
@@ -87,7 +92,10 @@ async function webGPU(canvas, onFailure) {
     show.colors.forEach((color,i) => floats.set(color,16+i*4));
     floats.set(s.spectrum,36);
     floats.set([fx,show.mirror.from,show.mirror.current,show.mirror.blend],100);
-    floats.set([d.intensity,burst,d.dropAge,0],104);
+    floats.set([d.intensity,burst,d.dropAge,show.danceMode,show.danceOpacity,
+                show.danceBlur,show.cast.tileScale,show.cast.ripple],104);
+    if (show.danceMode) device.queue.copyExternalImageToTexture(
+      {source:pose(show,w/h)},{texture:figure,premultipliedAlpha:true},[960,540]);
     const encoder = device.createCommandEncoder();
     function begin(view, load) {
       return encoder.beginRenderPass({colorAttachments:[{view,loadOp:load?'load':'clear',

@@ -38,6 +38,25 @@ static int run() {
         }
         printf("Scene %d rendered\n", i);
     }
+    for (int mode=1;mode<=6;++mode) {
+        show.change(0,true);
+        show.mirror.select(2,true);
+        show.dancers=mode;
+        show.cast.solo=mode==3 ? 2 : 1;
+        show.danceBeat=mode==3 ? 16.*430/770 : mode*.83;
+        show.dynamics.intensity=mode==1 ? .45f : .93f;
+        gfx.render(show);
+        wchar_t name[64];
+        swprintf_s(name,L"build\\dance%d.png",mode);
+        gfx.save(name);
+    }
+    show.dancers=3;
+    show.cast.solo=2;
+    show.danceBeat=16.*663.5/770;
+    gfx.render(show);
+    gfx.save(L"build\\elbow-check.png");
+    show.dancers=0;
+    show.dynamics.intensity=.55f;
     show.change(0,true);
     show.time = 5.2;
     // Check the final pixels, including the psychedelic post-processing pass.

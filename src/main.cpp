@@ -122,12 +122,23 @@ class App {
                 break;
             case reset:
                 show.sensitivity = show.motion = show.glow = show.psychedelia = 1;
+                show.dancers = 0;
+                show.cast={};
                 show.mirror = Mirrors{};
                 show.setPalette(followMusic);
                 show.clock = {};
                 show.cycle = true;
                 ui.menu = adjust;
                 break;
+            case dancers: {
+                constexpr int order[]{0,7,1,2,3,4,5,6};
+                auto current=std::find(std::begin(order),std::end(order),show.dancers)-std::begin(order);
+                show.dancers = index ? order[(current + 8 + index) % 8] : 0;
+                if (show.dancers==7) show.director={};
+                show.cast.enter(show.danceMode(),show.rng);
+                ui.menu = prior;
+                break;
+            }
             case mirror:
                 if (show.psychedelia == 0) show.psychedelia = 1;
                 show.mirror.select(index ? show.mirror.mode + index : 0, show.paused);
@@ -150,6 +161,7 @@ class App {
             case VK_RIGHT: activate(next); break;
             case '1': case '2': case '3': case '4': activate(selectScene,int(code-'1')); break;
             case 'P': activate(selectPalette,(show.palette+1)%paletteCount); break;
+            case 'V': activate(dancers,1); break;
             case 'M': activate(mirror); break;
             case 'K': show.psychedelia = show.psychedelia ? 0.f : 1.f; break;
             case 'S': activate(adjust); break;

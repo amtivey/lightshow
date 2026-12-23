@@ -70,6 +70,7 @@ int preview() {
     gfx.resize(1280,720);
     Analyzer analyzer(rate);
     Show show;
+    show.dancers=7;
     // Showcase the new geometry without folding it into a kaleidoscope.
     show.mirror.select(mirrorCount-1,true);
     show.change(4,true);

@@ -238,6 +238,142 @@ struct Mood {
     }
 };
 
+struct DanceDirector {
+    int mode=0, groove=0, peak=0;
+    float remaining=1, opacity=0, silent=0;
+
+    void advance(float dt, float period, const Dynamics& d, bool audible) {
+        constexpr int drops[]{4,3,4,5,4,2,4,5}, calm[]{6,5,1,6,5,1}, lively[]{2,3,6,2,1,6};
+        float beats=dt/period;
+        silent=audible ? 0 : silent+dt;
+        remaining-=beats;
+        if (d.elapsed>0 && d.dropAge==0 && mode==3) {
+            remaining=std::max(remaining,4.f);
+        } else if (d.elapsed>0 && d.dropAge==0) {
+            mode=drops[peak++%8];
+            remaining=12;
+        } else if (silent>.65f) {
+            remaining=0;
+        } else if (!mode && remaining<=0 && audible) {
+            mode=(d.intensity<.48f ? calm : lively)[groove++%6];
+            remaining=8;
+        }
+        if (!mode) return;
+        if (remaining>0) opacity=std::min(1.f,opacity+beats*(d.dropAge<.35f ? 5.f : .72f));
+        else opacity=std::max(0.f,opacity-beats*.7f);
+        if (!opacity) {
+            mode=0;
+            remaining=5;
+        }
+    }
+};
+
+// Short edits run over the shared, uninterrupted dance clock.
+struct DanceEffects {
+    double age=10, start=0;
+    bool reverse=false, nextReverse=false;
+    float trail=0, blur=0, bass=0, sparkle=0;
+    float armDelay() const { return .14f+.16f*bass; }
+    float armSpread() const { return 14+10*bass+12*sparkle; }
+    double sample(double clock, double lag=0) const {
+        double at=age-lag;
+        if (at<0 || at>=1) return clock-lag;
+        return start+(reverse ? -at : std::fmod(at,.25));
+    }
+
+    void advance(float dt, float period, bool beat, const Dynamics& d, const Signal& s, double clock) {
+        age+=dt/period;
+        bool drop=d.elapsed>0 && d.dropAge==0;
+        if (drop || (beat && d.intensity>.58f && age>=3.7)) {
+            start=clock;
+            reverse=!drop && nextReverse;
+            nextReverse=!reverse;
+            age=0;
+        }
+        float high=std::min(1.f,5*(s.levels[4]+s.levels[5])/d.reference);
+        float low=std::min(1.f,1.6f*std::hypot(s.levels[0],.55f*s.levels[1])/d.reference);
+        bass+=(low-bass)*(1-std::exp(-dt*6));
+        sparkle+=(high-sparkle)*(1-std::exp(-dt*9));
+        float pulse=beat ? d.intensity : 0;
+        trail=std::min(1.f,std::max({trail*std::exp(-dt*3.6f),d.burst,
+            .7f*pulse,(d.intensity-.48f)*.68f}));
+        float target=std::min(1.f,d.burst*.82f+high*d.intensity*.76f+.25f*pulse);
+        blur+=(target-blur)*(1-std::exp(-dt*(target>blur ? 27 : 7)));
+    }
+};
+
+// Clip IDs follow the left-to-right order of the independent formation.
+struct DanceCast {
+    int mode=0, solo=1, leader=1, soloBeats=0;
+    int previous=1, rotation=0;
+    float morph=0, crossing=0;
+    Shuffle soloBag, leadBag;
+    float together=0;
+    bool skipDrop=false;
+
+    bool single() const { return mode==1 || mode==3 || mode==6; }
+    int popPhrase=-1;
+    Shuffle rippleBag;
+    int ripple=-1;
+    float tileSync=0;
+    int tileDancer(int slot,bool prior=false) const {
+        int phrase=popPhrase-(prior ? 1 : 0);
+        return ((prior ? previous : solo)+(phrase%2==0 ? slot : 0))%3;
+    }
+    int tileScale() const {
+        constexpr int steps[]{2,4,8,4,2};
+        return mode==3 && popPhrase%3==0 && soloBeats>=3 && soloBeats<=7 ? steps[soloBeats-3] : 1;
+    }
+    void shuffleSolo(std::minstd_rand& rng) {
+        if (mode==3) {
+            popPhrase=(popPhrase+1)%6;
+            ripple=rippleBag.pick(ripple,6,rng);
+        }
+        previous=solo;
+        solo=soloBag.pick(soloBag.first ? -1 : solo,3,rng);
+        morph=.42f;
+        soloBeats=0;
+    }
+    void enter(int next, std::minstd_rand& rng) {
+        if (mode==next) return;
+        mode=next;
+        tileSync=0;
+        together=0;
+        rotation=0;
+        crossing=0;
+        soloBeats=0;
+        if (single()) shuffleSolo(rng);
+        morph=0;
+    }
+    void advance(int next, float beats, bool beat, bool drop, std::minstd_rand& rng) {
+        bool entered=next!=mode;
+        enter(next,rng);
+        morph=std::max(0.f,morph-beats);
+        crossing=std::max(0.f,crossing-beats);
+        if (single()) {
+            if (!entered && beat && ++soloBeats==16) shuffleSolo(rng);
+            if (mode==3) {
+                tileSync=drop ? 3.f : std::max(0.f,tileSync-beats);
+                if (tileSync>0) morph=0;
+            }
+        } else if (mode==4 || mode==5) {
+            float before=together;
+            together=std::max(0.f,before-beats);
+            if (before>1 && together<=1) {
+                rotation=(rotation+1)%3;
+                crossing=together;
+            }
+            if (drop) {
+                if (!skipDrop && together==0) {
+                    leader=leadBag.pick(leadBag.first ? -1 : leader,3,rng);
+                    together=8;
+                }
+                skipDrop=!skipDrop;
+            }
+        }
+    }
+};
+
 struct Show {
     int scene = 0, palette = tidal, colorChoice = followMusic;
     Mood mood;
@@ -247,6 +383,16 @@ struct Show {
     bool paused = false, cycle = true;
     double time = 0;
     float beatAge = 2;
+    int dancers = 0;
+    DanceDirector director;
+    DanceEffects danceFX;
+    DanceCast cast;
+    int danceMode() const { return dancers==7 ? director.mode : dancers; }
+    float danceOpacity() const { return dancers==7 ? director.opacity : 1.f; }
+    float danceStrength() const { return psychedelia*sensitivity; }
+    float danceBlur() const { return std::min(1.f,danceFX.blur*danceStrength()); }
+    float danceTrail() const { return std::min(1.f,danceFX.trail*danceStrength()*glow); }
+    double danceBeat = 0, danceRate = 2;
     uint64_t previous = 0;
     BeatClock clock;
     SectionDetector sections;
@@ -304,6 +450,17 @@ struct Show {
         if (paused) return;
         signal = input;
         dynamics.advance(signal,dt);
+        if (dancers==7) director.advance(dt,clock.period,dynamics,
+            std::any_of(signal.levels.begin(),signal.levels.end(),[](float v){return v>.0002f;}));
+        if (motion>0) cast.advance(danceMode(),dt/clock.period,beat,dynamics.elapsed>0 && dynamics.dropAge==0,rng);
+        else cast.enter(danceMode(),rng);
+        // Ease into tempo changes. Never jump to a different pose on a kick.
+        double rate = std::clamp(1. / clock.period, 1.5, 2.65);
+        rate *= .65+.58*dynamics.intensity+.42*dynamics.burst;
+        if (beat) rate += .42*(std::round(danceBeat)-danceBeat);
+        danceRate += (rate-danceRate)*(1-std::exp(-dt*6));
+        danceBeat += dt*danceRate*motion;
+        danceFX.advance(dt,clock.period,beat,dynamics,signal,danceBeat);
         beatAge = beat ? 0 : beatAge + dt;
         if (progress < 1) fade(dt);
         if (colorProgress < 1) fadeColors(dt);

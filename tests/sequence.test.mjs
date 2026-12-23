@@ -156,3 +156,404 @@ test('Changing selection mid-fade starts at the visible mix and disabling shuffl
   assert.equal(show.palette,3);
   assert.equal(show.weights[2],1);
 });
+
+test('Dancers ease into faster music, advance through kicks and freeze on pause',()=>{
+  const show=new Sequence(16,colors);
+  assert.equal(show.dancers,0);
+  show.cycle=false;
+  show.dancers=1;
+  show.dynamics.intensity=.1;
+  for(let i=0;i<120;i++) show.advance(1/60,i%30===0);
+  const quiet=show.danceBeat;
+  show.dynamics.intensity=1;
+  for(let i=0;i<120;i++) {
+    const before=show.danceBeat;
+    show.advance(1/60,i%30===0);
+    assert.ok(show.danceBeat>before && show.danceBeat-before<.07);
+  }
+  const loud=show.danceBeat-quiet;
+  assert.ok(loud>quiet*1.4);
+  show.paused=true;
+  const frozen=show.danceBeat;
+  show.advance(.5,true);
+  assert.equal(show.danceBeat,frozen);
+});
+
+test('All three traced performances decode into closed paths and wrap in either direction',()=>{
+  const {studioFrames,stageFrames,windowFrames,silhouette}=runInNewContext(
+    source('dance.js')+'\n'+source('pose.js')+'\n'+source('window.js')+'\n;({studioFrames,stageFrames,windowFrames,silhouette})');
+  function draw(frames,beat,motion=0) {
+    const points=[];
+    function point(x,y) {
+      const stage=frames===stageFrames;
+      const zoom=stage ? 1.56 : 1.44;
+      const top=(zoom-1)*(stage ? -172 : -72);
+      assert.ok(Math.abs(x-180)<(stage ? 192 : 207) && y*zoom+top>9 && y<540);
+      points.push([x,y]);
+    }
+    const ctx={beginPath(){},moveTo:point,lineTo:point,closePath(){},
+      fill(rule){ assert.equal(rule,'evenodd'); }};
+    silhouette(ctx,frames,beat,motion);
+    return points;
+  }
+  for (const frames of [studioFrames,stageFrames,windowFrames]) {
+    assert.ok(frames.length>400);
+    frames.forEach((path,i)=>{
+      for(const contour of path.split('.')) assert.match(contour,/^(?:[a-zA-Z0-9+/]{6}){3,}$/);
+      for (const amount of [-1,1]) assert.ok(draw(frames,16*(i+.5)/frames.length,amount).length>20);
+    });
+    assert.deepEqual(draw(frames,-.24),draw(frames,15.76));
+    assert.deepEqual(draw(frames,0),draw(frames,16));
+  }
+});
+
+test('Auto dances through quiet music, rests, responds to a drop and fades out in silence',()=>{
+  const show=new Sequence(16,colors);
+  show.dancers=7;
+  show.cycle=false;
+  const d=show.director;
+  const quiet={elapsed:4,dropAge:8,intensity:.2};
+  const advance=(n,audible=true)=>{for(let i=0;i<n;i++) d.advance(.05,.5,quiet,audible);};
+  advance(30,false);
+  assert.equal(show.danceMode,0);
+  advance(20);
+  assert.equal(show.danceMode,6);
+  assert.equal(show.danceOpacity,1);
+  advance(78);
+  assert.equal(show.danceMode,0);
+  d.advance(.05,.5,{...quiet,dropAge:0,intensity:1},true);
+  assert.equal(show.danceMode,4);
+  assert.ok(show.danceOpacity>0);
+  advance(35,false);
+  assert.equal(show.danceMode,0);
+  show.dancers=3;
+  assert.equal(show.danceOpacity,1);
+  assert.equal(show.danceMode,3);
+});
+
+test('Dance edits repeat and reverse a shared beat while trails follow the edited poses',()=>{
+  const show=new Sequence(16,colors);
+  const fx=show.danceFX;
+  const d={elapsed:3,dropAge:0,intensity:.86,burst:.85,reference:.1};
+  const hit=[.1,.03,0,0,.04,0];
+  fx.advance(.01,.5,true,d,hit,7);
+  assert.ok(fx.blur>0 && fx.trail>.7);
+  d.dropAge=1;
+  d.burst=0;
+  fx.advance(.125,.5,false,d,hit,7.3);
+  assert.equal(fx.sample(7.3),7);
+  assert.equal(fx.sample(7.3,.125),7.125);
+  fx.advance(.375,.5,false,d,hit,8.2);
+  assert.equal(fx.sample(8.2),8.2);
+  fx.advance(1.5,.5,true,d,hit,11);
+  fx.advance(.25,.5,false,d,hit,11.5);
+  assert.equal(fx.sample(11.5),10.5);
+  assert.equal(fx.sample(11.5,.125),10.625);
+  d.intensity=.1;
+  fx.advance(2,.5,true,d,[0,0,0,0,0,0],15);
+  assert.equal(fx.sample(15),15);
+  assert.ok(fx.trail<.1 && fx.blur<.04);
+});
+
+test('Solo, Pop and Haze shuffle the cast without repeating or switching mid-phrase',()=>{
+  const show=new Sequence(16,colors);
+  const seen=new Set();
+  for(const mode of [1,3,6]) {
+    show.dancers=mode;
+    show.advance(.01,false);
+    const selected=show.cast.solo;
+    seen.add(selected);
+    for(let i=0;i<15;++i) show.advance(.5,true);
+    assert.equal(show.cast.solo,selected);
+  }
+  assert.equal(seen.size,3);
+  const previous=show.cast.solo;
+  show.paused=true;
+  show.advance(.5,true);
+  assert.equal(show.cast.solo,previous);
+  show.paused=false;
+  show.advance(.5,true);
+  assert.notEqual(show.cast.solo,previous);
+});
+
+test('Pop doubles both grid dimensions on beats and returns to the base grid',()=>{
+  const draw=runInNewContext(source('dance.js')+'\ndrawDancers');
+  const show=new Sequence(16,colors);
+  show.dancers=3;
+  show.mirror={current:0};
+  show.advance(.01,false);
+  let positions,paints;
+  const ctx={save(){},restore(){},scale(){},beginPath(){},rect(){},clip(){},drawImage(){},
+    createLinearGradient(){return {addColorStop(){}};},fillRect(){},
+    translate(x,y){positions.add(x+','+y);}};
+  const mask={getContext:()=>({save(){},restore(){},fillRect(){paints++;}})};
+  for(const n of [1,1,2,4,8,4,2,...Array(43).fill(1),2]) {
+    show.advance(.25,true);
+    show.advance(.25,false);
+    assert.equal(show.cast.tileScale,n);
+    for(const cols of [2,3]) {
+      positions=new Set();
+      paints=0;
+      draw(ctx,mask,show,cols===2 ? 720 : 960,540);
+      assert.equal(positions.size,cols*2*n*n);
+      assert.ok(paints<=5);
+    }
+  }
+  show.dancers=1;
+  show.advance(.01,false);
+  assert.equal(show.cast.tileScale,1);
+});
+
+test('Pop alternates the cast and delays each sample by a tenth of a beat',()=>{
+  const show=new Sequence(16,colors);
+  show.dancers=3;
+  show.time=0;
+  show.advance(.01,false);
+  show.glow=0; // Inspect the main poses without their afterimages.
+  const samples=[];
+  const ctx={save(){},restore(){},clearRect(){},translate(){},scale(){},beginPath(){},rect(){},clip(){}};
+  const document={createElement:()=>({getContext:()=>ctx})};
+  const render=runInNewContext(source('dance.js')+`
+    silhouette=(ctx,clip,t)=>samples.push([[windowFrames,stageFrames,studioFrames].indexOf(clip),t]);
+    dancerMask()`,{samples,document});
+  for(const count of [3,1,3]) {
+    samples.length=0;
+    show.danceBeat=4;
+    show.cast.morph=0;
+    render(show,16/9);
+    assert.equal(new Set(samples.map(s=>s[0])).size,count);
+    assert.deepEqual(samples.map(s=>s[1]),[4,3.9,3.8,3.7,3.6,3.5]);
+    for(let i=0;i<16;i++) show.cast.advance(3,1,true,false);
+    assert.deepEqual(samples.map(s=>s[0]),samples.map((s,i)=>show.cast.tileDancer(i,true)));
+  }
+});
+
+test('Pop shuffles six directions and radial ripples reverse symmetrically',()=>{
+  const slot=runInNewContext(source('dance.js')+'\nrippleSlot');
+  const cast=new Sequence(16,colors).cast;
+  cast.enter(3);
+  const directions=new Set();
+  for(let i=0;i<6;i++) {
+    directions.add(cast.ripple);
+    for(let n=0;n<16;n++) cast.advance(3,1,true,false);
+  }
+  assert.equal(directions.size,6);
+  for(const [w,h] of [[2,2],[3,2],[4,4],[6,4],[24,16]]) {
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+      const a=slot(x,y,w,h,4), b=slot(x,y,w,h,5);
+      assert.ok(a>=0 && a<=5 && b>=0 && b<=5);
+      if(w>2) {
+        assert.equal(a+b,5);
+        assert.equal(a,slot(w-x-1,h-y-1,w,h,4));
+      }
+    }
+  }
+  assert.equal(slot(1,0,3,2,4),0);
+  assert.equal(slot(0,0,3,2,4),5);
+});
+
+test('Auto keeps Pop on a drop, locks mixed tiles to one pose and restores delays',()=>{
+  const show=new Sequence(16,colors);
+  Object.assign(show,{dancers:7,time:0,glow:0,danceBeat:4});
+  Object.assign(show.director,{mode:3,remaining:.1});
+  show.director.advance(.01,.5,{elapsed:2,dropAge:0},true);
+  assert.equal(show.danceMode,3);
+  assert.ok(show.director.remaining>=3);
+  const samples=[];
+  const ctx={save(){},restore(){},clearRect(){},translate(){},scale(){},beginPath(){},rect(){},clip(){}};
+  const document={createElement:()=>({getContext:()=>ctx})};
+  const render=runInNewContext(source('dance.js')+`
+    silhouette=(ctx,clip,t)=>samples.push([t,0]);
+    function unison(ctx,id,clip,leader,t,v,follow){samples.push([t,follow,leader]);}
+    dancerMask()`,{samples,document});
+  const cast=show.cast;
+  cast.advance(3,.1,true,true);
+  render(show,16/9);
+  assert.equal(samples.length,6);
+  assert.ok(samples.every(([t])=>t===4));
+  assert.equal(samples.filter(([,f,id])=>f===1 && id===cast.solo).length,4);
+  cast.advance(3,2.5,false,false);
+  samples.length=0;
+  render(show,16/9);
+  assert.deepEqual([...samples.at(-1)],[3.75,.5,cast.solo]);
+  cast.advance(3,.5,false,false);
+  samples.length=0;
+  render(show,16/9);
+  assert.deepEqual([...samples.at(-1)],[3.5,0]);
+});
+
+test('Group drops alternate eight beats of unison with independent routines',()=>{
+  const show=new Sequence(16,colors);
+  const cast=show.cast;
+  cast.advance(3,.1,true,true);
+  assert.equal(cast.together,0);
+  cast.advance(4,.1,true,false);
+  assert.equal(cast.together,0);
+  cast.advance(4,.1,true,true);
+  const first=cast.leader;
+  assert.equal(cast.together,8);
+  cast.advance(4,7.75,true,false);
+  assert.equal(cast.together,.25);
+  assert.equal(cast.rotation,1);
+  assert.equal(cast.crossing,.25);
+  cast.advance(4,.25,false,false);
+  assert.equal(cast.together,0);
+  assert.equal(cast.rotation,1);
+  assert.equal(cast.crossing,0);
+  cast.advance(5,.1,true,true);
+  assert.equal(cast.together,0);
+  cast.advance(5,5,true,true);
+  assert.equal(cast.together,8);
+  assert.notEqual(cast.leader,first);
+  cast.enter(1);
+  assert.equal(cast.together,0);
+  assert.equal(cast.rotation,0);
+});
+
+test('Dancer effects respect Psychedelia, Sensitivity and Glow',()=>{
+  const show=new Sequence(16,colors);
+  Object.assign(show.danceFX,{blur:.4,trail:.5});
+  Object.assign(show,{psychedelia:.5,sensitivity:1,glow:1});
+  assert.equal(show.danceBlur,.2);
+  assert.equal(show.danceTrail,.25);
+  show.glow=0;
+  assert.equal(show.danceTrail,0);
+  assert.equal(show.danceBlur,.2);
+  show.glow=1;
+  show.psychedelia=0;
+  assert.equal(show.danceBlur+show.danceTrail,0);
+  show.psychedelia=1;
+  show.sensitivity=0;
+  assert.equal(show.danceBlur+show.danceTrail,0);
+});
+
+test('Recorded tracks wrap on the video loop and retain distinct costumes',()=>{
+  const code=['dance','pose','window','unison','steps'].map(n=>source(n+'.js')).join('\n');
+  const {unison,recordedPose,clips}=runInNewContext(code+'\n;({unison,recordedPose,clips:[windowFrames,stageFrames,studioFrames]})');
+  for(let id=0;id<3;id++) {
+    assert.deepEqual(recordedPose(id,-.25),recordedPose(id,15.75));
+    assert.notDeepEqual(recordedPose(id,0),recordedPose(id,4));
+  }
+  for(let phrase=0;phrase<3;phrase++) for(let step=0;step<=16;step++) {
+    const outlines=clips.map((clip,id)=>{
+      const points=[];
+      const ctx={beginPath(){},closePath(){},fill(){},arc(){},
+        lineTo(x,y){assert.ok(Number.isFinite(x+y));points.push([x,y]);}};
+      unison(ctx,id,clip,phrase,step+.03,0);
+      assert.ok(points.length>50);
+      return JSON.stringify(points);
+    });
+    assert.equal(new Set(outlines).size,3);
+  }
+});
+
+test('Extended hands stay inside the mask through every lane rotation',()=>{
+  const code=['dance','pose','window','unison','steps'].map(n=>source(n+'.js')).join('\n');
+  let origin,scale;
+  const ctx={save(){origin=undefined;},restore(){},clearRect(){},beginPath(){},closePath(){},fill(){},arc(){},
+    ellipse(){},stroke(){},translate(x){origin=x;},scale(x){scale=x;},moveTo(x){this.lineTo(x);},
+    lineTo(x){
+      if(origin===undefined) return; // The light rays use untransformed mask coordinates.
+      const screenX=origin+x*scale;
+      if(!(screenX>=0 && screenX<=960)) assert.fail('Hand outside mask at '+screenX);
+    }};
+  const document={createElement:()=>({getContext:()=>ctx})};
+  const draw=runInNewContext(code+'\n;dancerMask()',{document});
+  const show=new Sequence(16,colors);
+  show.time=0;
+  show.dancers=4;
+  for(let leader=0;leader<3;leader++) for(let rotation=0;rotation<3;rotation++) {
+    for(let together=8;together>0;together-=.125) {
+      show.danceBeat=4*(8-together);
+      Object.assign(show.cast,{leader,rotation,together,crossing:together<=1?together:0});
+      draw(show,16/9);
+    }
+  }
+});
+
+test('The leader stays on film while followers merge, then return to current footage',()=>{
+  const code=['dance','pose','window','unison','steps'].map(n=>source(n+'.js')).join('\n');
+  let film,arms,slot;
+  const ctx={save(){},restore(){},clearRect(){},beginPath(){},closePath(){},fill(){},
+    ellipse(){},stroke(){},translate(){slot++;},scale(){},lineTo(){},moveTo(x,y){if(slot<0)return;film[slot]??=[x,y,this.globalAlpha];},
+    arc(x,y){arms.push([slot,x,y]);}};
+  const document={createElement:()=>({getContext:()=>ctx})};
+  const draw=runInNewContext(code+'\n;dancerMask()',{document});
+  const show=new Sequence(16,colors);
+  Object.assign(show,{time:1,dancers:4,danceBeat:6.375});
+  function capture(together) {
+    film=[]; arms=[]; slot=-1;
+    show.cast.together=together;
+    draw(show,16/9);
+    return {film,arms};
+  }
+  const original=capture(0);
+  for(let leader=0;leader<3;leader++) {
+    show.cast.leader=leader;
+    assert.deepEqual(capture(8),original);
+    const merged=capture(1.4);
+    assert.equal(merged.film.filter(Boolean).length,1);
+    assert.deepEqual(merged.film[leader],original.film[leader]);
+    assert.equal(merged.arms.length,4);
+    assert.ok(merged.arms.every(([slot])=>slot!==leader));
+    assert.deepEqual(merged.arms[0].slice(1),merged.arms[2].slice(1));
+    const back=capture(.36);
+    assert.equal(back.film[(leader+1)%3][2],.5);
+    assert.deepEqual(capture(0),original);
+  }
+});
+
+test('The ripple cuts directly to centre for six beats and samples two earlier poses',()=>{
+  const code=['dance','pose','window','unison','steps'].map(n=>source(n+'.js')).join('\n');
+  const centers=[],rings=[],samples=[];
+  let x;
+  const ctx={save(){},restore(){},clearRect(){},beginPath(){},closePath(){},fill(){},
+    translate(v){x=v;},scale(s){centers.push(x+180*s);},lineTo(){},moveTo(){},arc(){},
+    ellipse(cx,cy,r){rings.push(r);},stroke(){}};
+  const document={createElement:()=>({getContext:()=>ctx})};
+  const draw=runInNewContext(code+`
+    const readPose=recordedPose;
+    recordedPose=(id,t)=>{if(id===2) samples.push(t);return readPose(id,t);};
+    dancerMask()`,{document,samples});
+  const show=new Sequence(16,colors);
+  Object.assign(show,{time:0,dancers:4,danceBeat:.125});
+  show.cast.leader=2;
+  function frame(together) {
+    centers.length=rings.length=samples.length=0;
+    show.cast.together=together;
+    draw(show,16/9);
+  }
+  frame(7.1);
+  assert.deepEqual(centers,[208,480,746]);
+  const radius=rings[0];
+  frame(7);
+  assert.ok(rings[0]<radius);
+  assert.deepEqual(centers,[480,480,480]);
+  assert.ok(samples.includes(.125-.14) && samples.includes(.125-.28));
+  frame(1.001);
+  assert.deepEqual(centers,[480,480,480]);
+  frame(1);
+  assert.deepEqual(centers,[208,480,746]);
+  const splitRadius=rings[0];
+  frame(.75);
+  assert.ok(rings[0]>splitRadius && rings.length===3);
+  show.psychedelia=0;
+  frame(.75);
+  assert.equal(rings.length,0);
+  frame(7);
+  assert.deepEqual(centers,[208,480,746]);
+  assert.equal(rings.length,0);
+});
+
+test('Bass stretches the delay and treble adds spread with a smooth release',()=>{
+  const show=new Sequence(16,colors);
+  const fx=show.danceFX;
+  const update=(bass,high)=>fx.advance(.15,.5,false,show.dynamics,[bass,0,0,0,high,0],0);
+  update(.2,0);
+  const delay=fx.armDelay, spread=fx.armSpread;
+  assert.ok(delay>.14 && delay<.30 && spread>14);
+  update(0,.2);
+  assert.ok(fx.armDelay<delay && fx.armSpread>spread && fx.armSpread<=36);
+  update(0,0);
+  assert.ok(fx.armSpread<spread && fx.armDelay>.14);
+});

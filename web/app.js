@@ -121,6 +121,18 @@ function shuffle(enabled,interval=show.interval) {
 for (const button of all('[data-beats]')) button.onclick = () => shuffle(true,+button.dataset.beats);
 $('#cycle').onchange = () => shuffle($('#cycle').checked);
 shuffle(true);
+const danceOrder=[0,7,1,2,3,4,5,6];
+function chooseDance(direction) {
+  const index=danceOrder.indexOf(show.dancers);
+  show.dancers=direction ? danceOrder[(index+direction+8)%8] : 0;
+  if (show.dancers===7) show.director=new DanceDirector();
+  show.cast.enter(show.danceMode);
+  $('#dance').textContent=['Off','Solo','Mirrors','Pop','Trio','Stage','Haze','Auto'][show.dancers];
+}
+$('#prevDance').onclick=()=>chooseDance(-1);
+$('#nextDance').onclick=()=>chooseDance(1);
+$('#dance').onclick=()=>chooseDance(0);
+
 function chooseMirror(mode) {
   if (show.psychedelia === 0) {
     $('#psychedelia').value = '100';
@@ -134,6 +146,7 @@ $('#nextMirror').onclick = () => chooseMirror(show.mirror.mode+1);
 $('#mirror').onclick = () => chooseMirror(0);
 $('#reset').onclick = () => {
   for (const el of sliders) { el.value='100'; el.oninput(); }
+  chooseDance(0);
   show.mirror = new Mirrors();
   $('#mirror').textContent = 'Auto';
   shuffle(true,8);
@@ -211,6 +224,7 @@ document.addEventListener('keydown',e => {
   const actions = {
     ' ': () => pause(!show.paused), arrowleft: () => scene(show.scene-1), arrowright: () => scene(show.scene+1),
     p: () => palette(show.palette+1), f: fullscreen, s: () => openMenu('settings'), d: () => openMenu('sources'),
+    v: () => chooseDance(1),
     m: () => chooseMirror(0),
     k: () => {
       $('#psychedelia').value = show.psychedelia ? '0' : '100';

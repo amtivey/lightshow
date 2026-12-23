@@ -2,3 +2,4 @@
 /Luma.exe
 /Luma.html
 *.user
+__pycache__/

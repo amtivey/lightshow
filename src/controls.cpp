@@ -256,8 +256,8 @@ void Controls::toolbar(const Show& show, bool full) {
 }
 
 void Controls::settings(const Show& show, float x, float bottom) {
-    float top = bottom - 406;
-    panel(x,top,290,406,19);
+    float top = bottom - 448;
+    panel(x,top,290,448,19);
     label(L"Adjustments",x+20,top+25,160,1);
     button(reset,x+211,top+11,63,30);
     label(L"Reset",x+211,top+25,63,0,accent,DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -275,17 +275,20 @@ void Controls::settings(const Show& show, float x, float bottom) {
         box(r.left,y-2,pos,4,2,accent);
         dot(r.left+pos,y,6.6f,white);
     }
-    stroke(x+20,bottom-148,x+270,bottom-148,white,1,.11f);
-    float center = bottom-122.5f;
-    label(L"Mirrors",x+20,center,86);
-    for (int dir : {-1,1}) {
-        float cx = x+190+dir*67;
-        button(mirror,cx-16,center-16,32,32,dir);
-        stroke(cx-dir*2,center-4,cx+dir*2,center+.5f,accent,1.7f);
-        stroke(cx-dir*2,center+4,cx+dir*2,center-.5f,accent,1.7f);
+    stroke(x+20,bottom-190,x+270,bottom-190,white,1,.11f);
+    for (auto action : {mirror,dancers}) {
+        float center = bottom-(action==mirror ? 164.5f : 122.5f);
+        label(action==mirror ? L"Mirrors" : L"Dancers",x+20,center,86);
+        for (int dir : {-1,1}) {
+            float cx = x+190+dir*67;
+            button(action,cx-16,center-16,32,32,dir);
+            stroke(cx-dir*2,center-4,cx+dir*2,center+.5f,accent,1.7f);
+            stroke(cx-dir*2,center+4,cx+dir*2,center-.5f,accent,1.7f);
+        }
+        button(action,x+140,center-16,100,32);
+        constexpr const wchar_t* modes[]{L"Off",L"Solo",L"Mirrors",L"Pop",L"Trio",L"Stage",L"Haze",L"Auto"};
+        label(action==mirror ? mirrors[show.mirror.mode] : modes[show.dancers],x+140,center,100,0,accent,DWRITE_TEXT_ALIGNMENT_CENTER);
     }
-    button(mirror,x+140,center-16,100,32);
-    label(mirrors[show.mirror.mode],x+140,center,100,0,accent,DWRITE_TEXT_ALIGNMENT_CENTER);
     stroke(x+20,bottom-97,x+270,bottom-97,white,1,.11f);
     button(cycle,x+9,bottom-94,272,41);
     label(L"Shuffle scenes",x+20,bottom-74,207);

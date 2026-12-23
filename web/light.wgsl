@@ -6,7 +6,8 @@ struct Frame {
     colors: array<vec4f, 5>,
     spectrum: array<vec4f, 16>,
     psychedelia: f32, oldMirror: f32, newMirror: f32, blend: f32,
-    intensity: f32, burst: f32, dropAge: f32, padding: f32,
+    intensity: f32, burst: f32, dropAge: f32, dancers: f32,
+    danceOpacity: f32, danceBlur: f32, tileScale: f32, ripple: f32,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 const tau = 6.28318530718;
@@ -401,10 +402,109 @@ fn reflectUV(p: vec2f) -> vec2f {
     let uv = .5 + .5*p/vec2f(frame.resolution.x/frame.resolution.y,1);
     return vec2f(1) - abs(fract(uv*.5)*2 - 1);
 }
-fn sampleLight(uv: vec2f) -> vec3f {
+@group(0) @binding(4) var figure: texture_2d<f32>;
+fn mist(pos: vec2f) -> f32 {
+    var n = dot(floor(pos),vec2f(1,157));
+    var f = smoothstep(vec2f(0),vec2f(1),fract(pos));
+    return mix(mix(hash(n),hash(n+1),f.x),mix(hash(n+157),hash(n+158),f.x),f.y);
+}
+fn dancersAt(origin: vec2f, light: vec3f, mirror: f32) -> vec3f {
+    var base = light;
+    var uv = origin;
+    var ratio = frame.resolution.x/frame.resolution.y;
+    var tint = frame.colors[3].rgb;
+    var paper = frame.colors[1].rgb;
+    var tileOffset=vec2f(0);
+    var tileSize=vec2f(1);
+    if (mirror == 1) { ratio *= .5; }
+    if (frame.dancers == 3) {
+        var cols = clamp(round(1.55*ratio),1,8);
+        let dims=vec2f(cols,2)*frame.tileScale;
+        var grid = uv*dims;
+        var cell = floor(grid);
+        var slot:i32;
+        if (frame.ripple>=4 && any(dims>vec2f(2))) {
+            let r=length(2*cell+1-dims);
+            let inner=length((dims+1)%vec2f(2));
+            let outer=length(dims-1);
+            slot=i32(.5+5*(r-inner)/(outer-inner));
+            if (frame.ripple==5) { slot=5-slot; }
+        } else {
+            var p=cell;
+            if (i32(frame.ripple)%2==1) { p.x=dims.x-1-p.x; }
+            if (frame.ripple>=2) { p.y=dims.y-1-p.y; }
+            slot=i32(p.x+2*p.y)%6;
+        }
+        tileOffset=vec2f(f32(slot%3),f32(slot/3));
+        tileSize=vec2f(1./3.,.5);
+        uv = fract(grid);
+        ratio *= 2/cols;
+        var index = cell.x+cell.y*3;
+        tint = frame.colors[i32(index)%5].rgb;
+        paper = frame.colors[(i32(index)+2)%5].rgb;
+        if (i32(index)%2 == 1) { uv.x = 1-uv.x; }
+        base = base*.56 + (.24+frame.intensity*.43)*paper;
+    }
+    var q = (uv-.5)*vec2f(ratio,1);
+    var scale = min(1.,ratio/.80);
+    if (frame.dancers == 4 || frame.dancers == 5) { scale = min(1.,ratio/1.78); }
+    if (frame.dancers == 5) { scale *= .78; }
+    var local = q*vec2f(.5625,1)/scale+.5;
+    var floorY = 514./540.;
+    var reflection = max(0.,local.y-floorY);
+    if (frame.dancers == 5) {
+        local.y -= 2*reflection;
+        var dx = abs(local.x-.5);
+        var beam = vec2f(min(dx,abs(dx-.3))*10,(local.y-.69)*2);
+        var spotlight = exp(-dot(beam,beam)*1.6);
+        var gray = dot(base,vec3f(.3,.6,.1));
+        base = vec3f(1,1,1)*spotlight*(1.7+frame.intensity+min(gray,2.)*.28)*exp(-reflection*17);
+    }
+    if (frame.dancers == 4) {
+        var red = .32+.65*exp(-dot(q,q)*3)+.22*sin(q.x*5+q.y*7+frame.t);
+        base = (base*.16+vec3f(1,.001,.076)*red)*(.55+.65*frame.intensity);
+    }
+    if (frame.dancers == 6) {
+        var cloud = q*5+vec2f(.17*frame.t,.31*frame.t);
+        var noise = mist(cloud)+.54*mist(cloud*2.2)+.29*mist(cloud*5)+.16*mist(cloud*11);
+        var fog = exp(-dot(q,q)*11)*noise*noise*(.48+frame.intensity+.27*frame.kick);
+        base = vec3f(.001,.53,1.24)*fog+vec3f(.1,.13,.16)*fog*fog+base*.043;
+    }
+    if (frame.dancers==3) { local=(clamp(local,vec2f(.009),vec2f(.991))+tileOffset)*tileSize; }
+    var mask = textureSampleLevel(figure,linearClamp,local,0.0).rgb;
+    if (frame.danceBlur > .035) {
+        let dx = vec2f(.0046,0)*frame.danceBlur*tileSize;
+        let dy = vec2f(0,.006)*frame.danceBlur*tileSize;
+        let soft = (textureSampleLevel(figure,linearClamp,local+dx,0.0).rgb + textureSampleLevel(figure,linearClamp,local-dx,0.0).rgb +
+            textureSampleLevel(figure,linearClamp,local+dy,0.0).rgb + textureSampleLevel(figure,linearClamp,local-dy,0.0).rgb +
+            textureSampleLevel(figure,linearClamp,local+dx+dy,0.0).rgb + textureSampleLevel(figure,linearClamp,local-dx-dy,0.0).rgb +
+            textureSampleLevel(figure,linearClamp,local+dx-dy,0.0).rgb + textureSampleLevel(figure,linearClamp,local-dx+dy,0.0).rgb)*.125;
+        mask = mix(mask,soft,.78*frame.danceBlur);
+    }
+    var ink = vec3f(.023,.019,.022);
+    if (frame.dancers == 1) {
+        var wash = mix(vec3f(.96,1,.82),vec3f(.81,1,.044),saturate(uv.y*.68+uv.x*.43));
+        base = base*.26 + wash*(.89+frame.intensity*.42);
+        base = mix(base,vec3f(.91,1.06,.035),mask.y);
+    } else if (frame.dancers == 3) {
+        ink = tint*(.49+.91*frame.intensity);
+    } else {
+        ink *= .11;
+    }
+    var trailColor = vec3f(.065,.57,.91)+tint*.65;
+    if (frame.dancers == 5) { trailColor = vec3f(.27,.27,.27); }
+    base = mix(base,trailColor,mask.z);
+    if (frame.dancers == 4 || frame.dancers == 5) { base += mask.y*(vec3f(1.5,1.24,.95)+tint*.6); }
+    return mix(light,mix(base,ink,mask.x),frame.danceOpacity);
+}
+fn sampleLight(uv: vec2f, mirror: f32) -> vec3f {
     let core = textureSampleLevel(source,linearClamp,uv,0.0).rgb;
     let haze = textureSampleLevel(blur,linearClamp,uv,0.0).rgb;
-    return core*1.48 + haze*.33*frame.glow;
+    var base = core*1.48 + haze*.33*frame.glow;
+    if (frame.dancers == 2 && mirror != 1 && mirror != 3) {
+        base = dancersAt(uv,base,mirror);
+    }
+    return base;
 }
 
 fn trip(p: vec2f, mode: f32) -> vec3f {
@@ -413,13 +513,20 @@ fn trip(p: vec2f, mode: f32) -> vec3f {
     let ripple = .025*sin(r*11 - frame.t*1.52) + .03*pulse(r*.6);
     q *= 1 + ripple*frame.psychedelia;
     let uv = reflectUV(q);
-    let mainLight = sampleLight(uv);
+    var mainLight = sampleLight(uv,mode);
+    // Keep the whole pose inside each half or quadrant as the camera drifts.
+    if (frame.dancers == 2 && (mode == 1 || mode == 3)) {
+        var tile = .5+.5*p;
+        tile.x = abs(p.x);
+        if (mode == 3) { tile.y = abs(p.y); }
+        mainLight = dancersAt(tile,mainLight,mode);
+    }
 
     // A second, oppositely turning image echoes the bright threads in the gaps.
     let a = .48 + .31*cos(frame.t*.47) + .12*sin(3*r - frame.t*.35);
     var echo = vec2f(q.x*cos(a)-q.y*sin(a), q.x*sin(a)+q.y*cos(a));
     echo = echo*(1.39 + .11*frame.bass) + vec2f(.27*sin(.54*frame.t), .23*cos(.41*frame.t));
-    let ghost = sampleLight(reflectUV(echo));
+    let ghost = sampleLight(reflectUV(echo),mode);
     return mainLight + ghost*(.16 + .09*frame.high)*frame.psychedelia;
 }
 @fragment fn finalPS(i: Quad) -> @location(0) vec4f {
@@ -432,14 +539,14 @@ fn trip(p: vec2f, mode: f32) -> vec3f {
     let p = world/aspect/(1+.32*frame.burst+.18*shock);
     var light: vec3f;
     if (frame.psychedelia <= 0) {
-        light = sampleLight(.5+.5*p);
+        light = sampleLight(.5+.5*p,9);
     } else {
         light = trip(p,frame.newMirror);
         if (frame.blend < 1) {
             light = mix(trip(p,frame.oldMirror),light,smoothstep(0,1,frame.blend));
         }
         if (frame.psychedelia < .5) {
-            light = mix(sampleLight(.5+.5*p),light,smoothstep(0,.5,frame.psychedelia));
+            light = mix(sampleLight(.5+.5*p,9),light,smoothstep(0,.5,frame.psychedelia));
         }
     }
     light *= .14 + 1.17*frame.intensity + .44*frame.burst + .5*shock;
@@ -449,6 +556,7 @@ fn trip(p: vec2f, mode: f32) -> vec3f {
         light += pigment(.81+.17*cos(radius*4-frame.t))*
             (shock*(.13+.63*ridge(front,.022))+.39*frame.burst*rays*smoothstep(.06,.7,radius));
     }
+    if (frame.dancers == 1 || frame.dancers >= 3) { light = dancersAt(i.uv,light,9); }
     let mask = 1 - .33 * smoothstep(.25, 1.9, dot(p, p));
     light *= mask;
     let lum = max(light.r, max(light.g,light.b));
