@@ -1,5 +1,6 @@
 #include "controls.h"
 #include <windowsx.h>
+#include <shellapi.h>
 #include <dwmapi.h>
 #include <memory>
 
@@ -57,7 +58,7 @@ class App {
         auto state = audio.read();
         show.advance(state.signal,dt);
         silence = state.signal.energy > .01f ? 0.f : silence + dt;
-        ui.scale = std::min({GetDpiForWindow(window)/96.f,r.right/510.f,r.bottom/530.f});
+        ui.scale = std::min({GetDpiForWindow(window)/96.f,r.right/510.f,r.bottom/574.f});
         ui.idle += dt;
         bool passive = ui.idle > 3 && !show.paused && ui.menu == none && drag.action == none;
         bool vanish = hidden || (passive && (full || (state.status == Status::listening && silence < 2)));
@@ -79,9 +80,10 @@ class App {
     void sliderMove() {
         if (drag.action != slider) return;
         auto r = drag.bounds;
-        float v = std::clamp((ui.mx-r.left)*2/(r.right-r.left),0.f,2.f);
-        float* fields[]{&show.sensitivity,&show.motion,&show.glow,&show.psychedelia};
+        float v = std::clamp((ui.mx-r.left)/(r.right-r.left),0.f,1.f)*(drag.index==4 ? 1 : 2);
+        float* fields[]{&show.sensitivity,&show.motion,&show.glow,&show.psychedelia,&show.dancerShare};
         *fields[drag.index] = roundf(v * 100) / 100;
+        if (drag.index==4 && !show.dancers && show.dancerShare>0) activate(dancers,1);
     }
     void activate(Action action, int index = 0) {
         auto prior = ui.menu;
@@ -98,10 +100,20 @@ class App {
                 ui.pinned = index < 0 ? Output{} : ui.outputs.at(index);
                 audio.select(ui.pinned.id);
                 show.dynamics = {};
+                show.rhythm = {};
+                show.director = {};
                 show.mood = {};
                 show.clock.restart();
                 break;
-            case device: case adjust: case palette: case scene:
+            case footage: {
+                constexpr const wchar_t* videos[]{
+                    L"https://www.pexels.com/video/silhouette-of-a-woman-dancing-8111663/",
+                    L"https://www.pexels.com/video/a-woman-in-red-standing-in-front-of-a-red-light-19192489/",
+                    L"https://www.pexels.com/video/a-woman-dancing-in-pink-background-7669041/"};
+                ShellExecuteW(window,L"open",videos[index],nullptr,nullptr,SW_SHOWNORMAL);
+                break;
+            }
+            case about: case device: case adjust: case palette: case scene:
                 if (action == device && prior != action) {
                     ui.outputs = Audio::devices();
                     ui.outputs.insert(ui.outputs.begin(),allOutputs);
@@ -122,12 +134,25 @@ class App {
                 break;
             case reset:
                 show.sensitivity = show.motion = show.glow = show.psychedelia = 1;
+                show.dancers = 7;
+                show.dancerShare = .5f;
+                show.director = {};
+                show.cast={};
                 show.mirror = Mirrors{};
                 show.setPalette(followMusic);
                 show.clock = {};
                 show.cycle = true;
                 ui.menu = adjust;
                 break;
+            case dancers: {
+                constexpr int order[]{0,7,1,2,3,4,5,6};
+                auto current=std::find(std::begin(order),std::end(order),show.dancers)-std::begin(order);
+                show.dancers = index ? order[(current + 8 + index) % 8] : 0;
+                if (show.dancers==7) show.director={};
+                show.cast.enter(show.danceMode(),show.rng);
+                ui.menu = prior;
+                break;
+            }
             case mirror:
                 if (show.psychedelia == 0) show.psychedelia = 1;
                 show.mirror.select(index ? show.mirror.mode + index : 0, show.paused);
@@ -150,6 +175,8 @@ class App {
             case VK_RIGHT: activate(next); break;
             case '1': case '2': case '3': case '4': activate(selectScene,int(code-'1')); break;
             case 'P': activate(selectPalette,(show.palette+1)%paletteCount); break;
+            case 'V': activate(dancers,1); break;
+            case 'I': activate(about); break;
             case 'M': activate(mirror); break;
             case 'K': show.psychedelia = show.psychedelia ? 0.f : 1.f; break;
             case 'S': activate(adjust); break;

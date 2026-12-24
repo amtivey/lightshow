@@ -80,7 +80,7 @@ int preview() {
         "-c:a aac -b:a 192k -movflags +faststart build\\Preview.mp4", "wb");
     if (!ffmpeg) return 1;
     int synced = 0, changes = 0;
-    float quiet=0, drop=0;
+    float quiet=0, drop=0, quietDancers=0, returnDancers=0;
     for (int frame = 0; frame < fps*seconds; ++frame) {
         for (int i = frame*rate/fps; i < (frame+1)*rate/fps; ++i)
             analyzer.push(samples[i][0],samples[i][1]);
@@ -91,6 +91,8 @@ int preview() {
             ++changes;
         }
         if (frame==4*fps) quiet=show.dynamics.intensity;
+        if (frame>=3*fps && frame<6*fps) quietDancers=std::max(quietDancers,show.danceOpacity());
+        if (frame>=8*fps && frame<10*fps) returnDancers=std::max(returnDancers,show.danceOpacity());
         if (frame>=8*fps && frame<8*fps+10) drop=std::max(drop,show.dynamics.burst);
         if ((frame<2*fps || frame>=8*fps) && frame % (fps/2) == 2 && show.signal.kick > .5f) ++synced;
         gfx.render(show);
@@ -102,7 +104,8 @@ int preview() {
     printf("Detected %llu onsets. %d of 20 kicks drove a visual pulse within 50 ms.\n",
            show.signal.beats, synced);
     printf("Quiet intensity %.3f, bass burst %.3f\n",quiet,drop);
-    return rc || synced < 18 || changes < 2 || quiet>.25f || drop<.65f;
+    printf("Dancer opacity during breakdown %.2f, after drop %.2f\n",quietDancers,returnDancers);
+    return rc || synced < 18 || changes < 2 || quiet>.25f || drop<.65f || quietDancers>0 || returnDancers<.9f;
 }
 }
 int main() {

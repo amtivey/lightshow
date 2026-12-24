@@ -23,12 +23,13 @@
   <symbol id="check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
 </svg>
 <header class="hud">
-  <div class="brand" aria-label="Luma">
+  <button class="brand" id="credits" title="About Luma (I)" aria-label="About Luma" aria-haspopup="dialog" aria-controls="about">
     <svg viewBox="0 0 34 34"><g stroke-width="4" stroke-linecap="round">
       <path stroke="#6edcff" d="M2 20l2-6"/><path stroke="#8fa8ff" d="M8 26l4-18"/>
       <path stroke="#b194ff" d="M15 31l4-28"/><path stroke="#d27afa" d="M22 26l4-18"/><path stroke="#ff8cc5" d="M30 20l2-6"/>
     </g></svg>LUMA
-  </div>
+    <span aria-hidden="true">About</span>
+  </button>
   <div class="sources">
     <button id="demo"><svg><use href="#play"/></svg>Play demo</button>
     <button id="stop" hidden title="Disconnect audio"><span id="meter"></span><span id="track"></span><svg><path d="M6 6l12 12M6 18L18 6"/></svg></button>
@@ -59,15 +60,22 @@
   <section class="panel" id="palettes" hidden><h2>Color palette</h2></section>
   <section class="panel" id="settings" hidden>
     <h2>Adjustments<button id="reset">Reset</button></h2>
-    <label>Sensitivity<output></output><input type="range" id="sensitivity" min="0" max="200" value="100"></label>
-    <label>Motion<output></output><input type="range" id="motion" min="0" max="200" value="100"></label>
-    <label>Glow<output></output><input type="range" id="glow" min="0" max="200" value="100"></label>
-    <label>Psychedelia<output></output><input type="range" id="psychedelia" min="0" max="200" value="100"></label>
+    <label title="Audio response, including dancer movement and effects">Sensitivity<output></output><input type="range" id="sensitivity" min="0" max="200" value="100"></label>
+    <label title="Scene and independent dance playback speed">Motion<output></output><input type="range" id="motion" min="0" max="200" value="100"></label>
+    <label title="Bloom and dancer trail brightness">Glow<output></output><input type="range" id="glow" min="0" max="200" value="100"></label>
+    <label title="Mirrors, blur and trails. Set to zero to disable dancer effects.">Psychedelia<output></output><input type="range" id="psychedelia" min="0" max="200" value="100"></label>
+    <label title="Share of time with dancers during a steady beat. Quiet sections always show patterns.">Dancers<output></output><input type="range" id="dancerShare" min="0" max="100" value="50" aria-label="Dancers"></label>
     <div class="mirror-row">
       <span>Mirrors</span>
       <button id="prevMirror" title="Previous mirror"><svg><path d="M15 6l-6 6 6 6"/></svg></button>
       <button id="mirror" title="Shuffle and return to Auto (M)">Auto</button>
       <button id="nextMirror" title="Next mirror"><svg><path d="M9 6l6 6-6 6"/></svg></button>
+    </div>
+    <div class="mirror-row">
+      <span>Dance mode</span>
+      <button id="prevDance" title="Previous dancer mode"><svg><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button id="dance" title="Turn dancers off">Auto</button>
+      <button id="nextDance" title="Next dancer mode (V)"><svg><path d="M9 6l6 6-6 6"/></svg></button>
     </div>
     <label>Shuffle scenes<input type="checkbox" id="cycle" checked></label>
     <div class="cadence" role="group" aria-label="Shuffle interval">
@@ -78,8 +86,35 @@
     <small id="renderer">WebGPU</small>
   </section>
 </nav>
+<dialog id="about" aria-labelledby="about-title">
+  <form method="dialog"><button aria-label="Close About" autofocus><svg><path d="M6 6l12 12M6 18L18 6"/></svg></button></form>
+  <h1 id="about-title">About Luma</h1>
+  <p class="byline">Created by <strong>Mat Tivey</strong></p>
+  <p>Luma turns music into light, colour and movement, inspired by the 1990s demoscene and rave culture.</p>
+  <h2>Dance footage</h2>
+  <p>Luma’s silhouettes and choreography come from these three videos on Pexels.</p>
+  <div class="performances">
+    <a href="https://www.pexels.com/video/silhouette-of-a-woman-dancing-8111663/" target="_blank" rel="noopener noreferrer">
+      <canvas width="360" height="540" aria-hidden="true"></canvas>
+      <span>Window <b>↗</b><small>Video by RDNE Stock project</small></span>
+    </a>
+    <a href="https://www.pexels.com/video/a-woman-in-red-standing-in-front-of-a-red-light-19192489/" target="_blank" rel="noopener noreferrer">
+      <canvas width="360" height="540" aria-hidden="true"></canvas>
+      <span>Red studio <b>↗</b><small>Video by Andres Daza</small></span>
+    </a>
+    <a href="https://www.pexels.com/video/a-woman-dancing-in-pink-background-7669041/" target="_blank" rel="noopener noreferrer">
+      <canvas width="360" height="540" aria-hidden="true"></canvas>
+      <span>Pink studio <b>↗</b><small>Video by Katrin Bolovtsova</small></span>
+    </a>
+  </div>
+</dialog>
 <div id="notice" role="status" hidden></div>
 <audio id="music" preload="none" loop src="demo.mp3"></audio>
+<script src="dance.js"></script>
+<script src="pose.js"></script>
+<script src="window.js"></script>
+<script src="unison.js"></script>
+<script src="steps.js"></script>
 <script src="gpu.js"></script>
 <script src="mirrors.js"></script>
 <script src="sequence.js"></script>

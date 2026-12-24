@@ -254,6 +254,125 @@ static void testTiming() {
 
 int main(int argc, char**) {
     testTiming();
+    DanceCast cast;
+    std::minstd_rand rng(42);
+    DanceCast pop;
+    pop.enter(3,rng);
+    for (int scale : {1,1,2,4,8,4,2,1}) {
+        pop.advance(3,1,true,false,rng);
+        assert(pop.tileScale()==scale);
+        pop.advance(3,.5f,false,false,rng);
+        assert(pop.tileScale()==scale);
+    }
+    assert(pop.tileDancer(0)!=pop.tileDancer(1));
+    for (int beat=9;beat<=51;++beat) {
+        pop.advance(3,1,true,false,rng);
+        assert(pop.tileScale()==(beat==51 ? 2 : 1));
+        assert((pop.tileDancer(0)==pop.tileDancer(1))==(beat/16%2==1));
+    }
+    DanceCast grid;
+    int directions=0;
+    for (int phrase=0;phrase<6;++phrase) {
+        grid.enter(3,rng);
+        directions |= 1<<grid.ripple;
+        grid.advance(3,.1f,true,true,rng);
+        assert(grid.tileSync==3);
+        grid.advance(3,2.5f,false,false,rng);
+        assert(grid.tileSync==.5f);
+        grid.enter(1,rng);
+        assert(grid.tileSync==0);
+    }
+    assert(directions==63);
+    int seen=0;
+    for (int mode : {1,3,6}) {
+        cast.enter(mode,rng);
+        seen |= 1<<cast.solo;
+        int selected=cast.solo;
+        for (int i=0;i<15;++i) cast.advance(mode,1,true,false,rng);
+        assert(cast.solo==selected);
+    }
+    assert(seen==7);
+    int previous=cast.solo;
+    cast.advance(6,1,true,false,rng);
+    assert(cast.solo!=previous);
+    assert(cast.previous==previous && cast.morph>0);
+    cast.advance(4,.1f,true,true,rng);
+    int first=cast.leader;
+    assert(cast.together==8);
+    cast.advance(4,7.75f,false,false,rng);
+    assert(cast.together==.25f);
+    assert(cast.rotation==1 && cast.crossing==.25f);
+    cast.advance(4,.25f,false,false,rng);
+    assert(cast.rotation==1 && cast.crossing==0);
+    assert(cast.together==0);
+    cast.advance(5,1,true,true,rng);
+    assert(cast.together==0);
+    cast.advance(5,5,true,true,rng);
+    assert(cast.together==8 && cast.leader!=first);
+    cast.enter(1,rng);
+    assert(cast.together==0 && cast.rotation==0);
+    Show sliders;
+    sliders.danceFX.blur=.4f;
+    sliders.danceFX.trail=.5f;
+    sliders.sensitivity=sliders.glow=1;
+    sliders.psychedelia=.5f;
+    assert(sliders.danceBlur()==.2f && sliders.danceTrail()==.25f);
+    sliders.glow=0;
+    assert(sliders.danceTrail()==0 && sliders.danceBlur()==.2f);
+    sliders.psychedelia=0;
+    assert(sliders.danceBlur()==0);
+    DanceEffects fx;
+    DanceEffects ripple;
+    Signal bassHit{};
+    bassHit.levels[0]=.15f;
+    ripple.advance(.2f,.5f,false,Dynamics{},bassHit,0);
+    assert(ripple.armDelay()>.14f && ripple.armDelay()<.30f);
+    float bassSpread=ripple.armSpread();
+    bassHit.levels[5]=.1f;
+    ripple.advance(.2f,.5f,false,Dynamics{},bassHit,0);
+    assert(ripple.armSpread()>bassSpread && ripple.armSpread()<=36);
+    Dynamics loud;
+    loud.elapsed=4;
+    loud.intensity=.9f;
+    loud.dropAge=0;
+    loud.burst=.82f;
+    Signal music{};
+    fx.advance(.01f,.5f,true,loud,music,7);
+    assert(fx.blur>0 && fx.trail>.7f);
+    loud.dropAge=1;
+    loud.burst=0;
+    fx.advance(.125f,.5f,false,loud,music,7.3);
+    assert(fx.sample(7.3)==7 && fx.sample(7.3,.125)==7.125);
+    fx.advance(2,.5f,true,loud,music,11);
+    fx.advance(.25f,.5f,false,loud,music,11.5);
+    assert(fx.sample(11.5)==10.5 && fx.sample(11.5,.125)==10.625);
+    for (int mode : {1,7}) {
+        Show dance;
+        dance.dancers=mode;
+        dance.dancerShare=1;
+        Signal input{};
+        auto play=[&](float level,bool pulse,int frames) {
+            input.levels[0]=level;
+            for (int i=0;i<frames;i++) {
+                if (pulse && i%30==0) ++input.beats;
+                dance.advance(input,1.f/60);
+            }
+        };
+        play(.002f,true,120);
+        play(.12f,false,120);
+        assert(!dance.danceOpacity() && !dance.danceBeat);
+        play(.12f,true,120);
+        assert(dance.danceOpacity()==1 && dance.danceBeat>0);
+        play(.12f,false,120);
+        assert(!dance.danceOpacity());
+        play(.12f,true,120);
+        assert(dance.danceOpacity()==1);
+        play(0,false,40);
+        assert(!dance.danceOpacity());
+        dance.dancerShare=0;
+        play(.12f,true,120);
+        assert(!dance.danceOpacity());
+    }
     for (int rate : {44100, 48000, 96000}) testBands(rate);
     if (argc > 1) {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);

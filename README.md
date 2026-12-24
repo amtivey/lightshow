@@ -1,5 +1,7 @@
 # Luma
 
+Created by Mat Tivey. Select the LUMA logo or press **I** to open About. Each video credit shows its own dance loop on the shared music clock, even when the main dancer effect is off.
+
 A real-time music visualizer for WebGPU and Windows. Sixteen scenes include fractals, plasma tunnels and spiral galaxies. Scenes, colours and mirrors shuffle on the beat. Big changes in the sound can trigger a faster switch.
 
 Luma measures energy before automatic gain so quieter passages soften the glow and slow the motion. When the bass comes back much stronger than recent kicks, a ripple and radial burst sweep across the scene.
@@ -13,6 +15,28 @@ Choose **Connect audio** to open a local track or share playback. For shared aud
 Both versions default to **Follow music**. They estimate mood from sustained energy, bass balance, treble and beat activity. Quiet passages settle into Midnight, bright passages turn icy blue and bass drops bring in Ember. Open the colour menu to pin a palette or shuffle colours with scene changes.
 
 Press **S** for settings, **F** for fullscreen and **A** to toggle automatic scene changes. Run `node web.mjs --pack` to generate a standalone `Luma.html`.
+
+Luma starts in **Auto** with **Dancers** at 50%. Reset restores both defaults. Press **V** or use **Adjustments → Dance mode** to cycle through Solo (yellow echo), Mirrors, Pop (palette tiles), Trio (red backlight), Stage (reflected spotlights), Haze (blue fog), Off and Auto. Clicking the mode name turns the dancers off.
+
+**Dancers** controls screen time during rhythmic sections. At 0% you see patterns only. The default 50% gives roughly eight beats of dancers and eight of patterns. At 100% the dancers stay on while the beat holds. Moving the slider to a positive value from Off enables Auto. Bass drops can start a fresh phrase. Auto and manual modes both wait for three audible hits and fade out when the music gets quiet or the beat stops. The About portraits hold their poses during these breaks.
+
+Solo, Haze and Pop shuffle through all three dancers on entry and morph between outlines every 16 detected beats. In Trio and Stage, the first big bass drop and every other one after it pick a random leader from a shuffled bag. The other dancers follow her tracked joints for one beat. As rings contract, the trio cuts directly to a single six-arm silhouette for six beats. Bass stretches the delay between arm pairs from 0.14 to 0.30 beats. Bass and treble widen the spread. On the eighth beat, the rings burst outward in a flare as the dancers reappear in new lanes and blend back into independent routines. These changes also apply in Auto.
+
+Pop alternates mixed and single-dancer grids. Each phrase shuffles between four diagonal sweeps, rings radiating from the centre and rings contracting inward. A 2×2 grid uses a diagonal until it subdivides because all four tiles are equally far from the centre. A big bass drop locks every tile to the lead dancer’s movement for two beats, then restores the ripple over one beat. Auto keeps an active Pop grid on screen for the handoff.
+
+Once every three 16-beat Pop phrases, the grid doubles on beats three, four and five, then steps back down. A 2×2 grid reaches 16×16 and a 3×2 grid reaches 24×16. Auto carries the pattern across separate Pop appearances.
+
+Psychedelia scales dancer blur, trails and the contraction pulse. Set it to zero to disable those effects, the overlap, stutters, reversals and solo morphs while keeping the leader and followers side by side until the lane change. Glow controls trail and echo brightness. Sensitivity scales the response to sound. Motion changes playback speed. The duration of the group formation follows the song tempo.
+
+After regenerating the contours, run `python tools/steps.py build/pose.task` to rebuild `web/steps.js` for both renderers. The tracker measures the traced frames, including the loop transitions. It smooths occlusions and samples each 16-beat loop at 256 points. Side-on poses and hidden limbs are estimates.
+
+Bass drops repeat a quarter-beat slice. Strong beats can briefly reverse playback or repeat the slice, with a cooldown between edits. The dancers resume together on the next beat. Kicks leave fading trails, and treble and bass bursts soften the edges.
+
+## Dance footage
+
+Trio and Stage run three different performances on the same 16-beat clock. The left dancer comes from [RDNE Stock project’s window performance](https://www.pexels.com/video/silhouette-of-a-woman-dancing-8111663/). The centre dancer uses [Andres Daza’s red studio performance](https://www.pexels.com/video/a-woman-in-red-standing-in-front-of-a-red-light-19192489/). The right dancer and Mirrors use [Katrin Bolovtsova’s pink studio performance](https://www.pexels.com/video/a-woman-dancing-in-pink-background-7669041/). All three clips are from [Pexels](https://www.pexels.com/license/). The app includes vector contours and movement offsets. MediaPipe tracks joints offline. Luma varies the weight shift, shoulder rotation and elbow flexion with the beat and intensity. When a wrist is hidden or tracking confidence falls, the arm follows the recorded contour more closely.
+
+To regenerate the contours, install Python with `mediapipe opencv-contrib-python` and `numpy`, then run `python tools/trace.py build/7669041.mp4 build/19192489.mp4 build/pose.task` using the portrait clips at 30 and 23.98 fps respectively. Run `python tools/window_dance.py build/8111663.mp4 build/pose.task` for the 30 fps window clip. Save the [MediaPipe Pose Landmarker Full model](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task) as `build/pose.task` first. The tracer uses optical flow for intermediate poses and loop transitions. It extends cropped wrists in the pink clip along the direction of the forearm.
 
 ## Run on Windows
 

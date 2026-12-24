@@ -1,5 +1,6 @@
 // Lightweight renderer for browser profiles without access to a GPU adapter.
 function fallback(canvas) {
+  const pose=dancerMask(true);
   const screen = canvas.getContext('2d',{alpha:false});
   const source = document.createElement('canvas');
   const ctx = source.getContext('2d',{alpha:false});
@@ -172,6 +173,7 @@ function fallback(canvas) {
       ctx.stroke();
     }
     });
+    if (show.danceOpacity>0 && show.danceMode===2) drawDancers(ctx,pose(show,w/h),show,w,h);
     screen.globalCompositeOperation='source-over';
     screen.fillStyle='#070812';
     screen.fillRect(0,0,w,h);
@@ -199,5 +201,6 @@ function fallback(canvas) {
       screen.stroke();
     }
     screen.restore();
+    if (show.danceOpacity>0 && (show.danceMode===1 || show.danceMode>=3)) drawDancers(screen,pose(show,w/h),show,w,h);
   };
 }

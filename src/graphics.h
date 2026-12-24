@@ -10,6 +10,8 @@
 namespace luma {
 using Microsoft::WRL::ComPtr;
 inline void checkHR(HRESULT hr) { if (FAILED(hr)) throw hr; }
+void drawCreditDancer(ID2D1RenderTarget* target, ID2D1Brush* brush, int dancer,
+                      double beat, float x, float y, float height);
 
 class Graphics {
     using VS = ComPtr<ID3D11VertexShader>;
@@ -25,6 +27,9 @@ class Graphics {
     ComPtr<IDXGISwapChain1> chain;
     ComPtr<ID2D1Factory> drawing;
     ComPtr<ID2D1RenderTarget> canvas;
+    ComPtr<ID2D1RenderTarget> stencil;
+    ComPtr<ID3D11ShaderResourceView> figure;
+    ComPtr<ID2D1SolidColorBrush> ink;
     ComPtr<ID3D11Buffer> constants;
     ComPtr<ID3D11SamplerState> sampler;
     ComPtr<ID3D11BlendState> additive;

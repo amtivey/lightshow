@@ -38,6 +38,26 @@ static int run() {
         }
         printf("Scene %d rendered\n", i);
     }
+    show.director.opacity=1;
+    for (int mode=1;mode<=6;++mode) {
+        show.change(0,true);
+        show.mirror.select(2,true);
+        show.dancers=mode;
+        show.cast.solo=mode==3 ? 2 : 1;
+        show.danceBeat=mode==3 ? 16.*430/770 : mode*.83;
+        show.dynamics.intensity=mode==1 ? .45f : .93f;
+        gfx.render(show);
+        wchar_t name[64];
+        swprintf_s(name,L"build\\dance%d.png",mode);
+        gfx.save(name);
+    }
+    show.dancers=3;
+    show.cast.solo=2;
+    show.danceBeat=16.*663.5/770;
+    gfx.render(show);
+    gfx.save(L"build\\elbow-check.png");
+    show.dancers=0;
+    show.dynamics.intensity=.55f;
     show.change(0,true);
     show.time = 5.2;
     // Check the final pixels, including the psychedelic post-processing pass.
@@ -93,6 +113,16 @@ static int run() {
     ui.draw(gfx.overlay(),show,{},false,false,1);
     assert(ui.at(57,335).action == Action::pause);
     assert(ui.at(450,335).action == Action::fullscreen);
+    assert(ui.at(65,34).action == Action::about);
+    ui.menu = Action::about;
+    gfx.render(show);
+    ui.draw(gfx.overlay(),show,{},false,false,1);
+    for (int i=0;i<3;i++) {
+        auto hit=ui.at(210,189+64.f*i);
+        assert(hit.action==Action::footage && hit.index==i);
+    }
+    assert(ui.at(442,63).action==Action::about);
+    gfx.save(L"build\\about-native.png");
     ui.draw(gfx.overlay(),show,{},true,false,0);
     assert(ui.at(57,335).action == Action::none);
     puts("Compact viewport, device scrolling and hidden controls passed");
