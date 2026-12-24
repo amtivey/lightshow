@@ -38,6 +38,7 @@ static int run() {
         }
         printf("Scene %d rendered\n", i);
     }
+    show.director.opacity=1;
     for (int mode=1;mode<=6;++mode) {
         show.change(0,true);
         show.mirror.select(2,true);
@@ -112,6 +113,16 @@ static int run() {
     ui.draw(gfx.overlay(),show,{},false,false,1);
     assert(ui.at(57,335).action == Action::pause);
     assert(ui.at(450,335).action == Action::fullscreen);
+    assert(ui.at(65,34).action == Action::about);
+    ui.menu = Action::about;
+    gfx.render(show);
+    ui.draw(gfx.overlay(),show,{},false,false,1);
+    for (int i=0;i<3;i++) {
+        auto hit=ui.at(210,189+64.f*i);
+        assert(hit.action==Action::footage && hit.index==i);
+    }
+    assert(ui.at(442,63).action==Action::about);
+    gfx.save(L"build\\about-native.png");
     ui.draw(gfx.overlay(),show,{},true,false,0);
     assert(ui.at(57,335).action == Action::none);
     puts("Compact viewport, device scrolling and hidden controls passed");

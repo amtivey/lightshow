@@ -157,22 +157,33 @@ test('Changing selection mid-fade starts at the visible mix and disabling shuffl
   assert.equal(show.weights[2],1);
 });
 
+test('Default Auto at 50% waits for a beat and starts without user input',()=>{
+  const show=new Sequence(16,colors);
+  assert.equal(show.dancers,7);
+  assert.equal(show.dancerShare,.5);
+  assert.equal(show.danceOpacity,0);
+  for(let i=0;i<120;i++) show.advance(1/60,i%30===0,[.1,0,0,0,0,0]);
+  assert.ok(show.danceMode>0 && show.danceOpacity>0);
+});
+
 test('Dancers ease into faster music, advance through kicks and freeze on pause',()=>{
   const show=new Sequence(16,colors);
-  assert.equal(show.dancers,0);
   show.cycle=false;
   show.dancers=1;
   show.dynamics.intensity=.1;
   for(let i=0;i<120;i++) show.advance(1/60,i%30===0);
   const quiet=show.danceBeat;
+  assert.equal(quiet,0);
   show.dynamics.intensity=1;
+  const levels=[.1,0,0,0,0,0];
+  for(let i=0;i<90;i++) show.advance(1/60,i%30===0,levels);
   for(let i=0;i<120;i++) {
     const before=show.danceBeat;
-    show.advance(1/60,i%30===0);
+    show.advance(1/60,i%30===0,levels);
     assert.ok(show.danceBeat>before && show.danceBeat-before<.07);
   }
   const loud=show.danceBeat-quiet;
-  assert.ok(loud>quiet*1.4);
+  assert.ok(loud>3);
   show.paused=true;
   const frozen=show.danceBeat;
   show.advance(.5,true);
@@ -207,28 +218,52 @@ test('All three traced performances decode into closed paths and wrap in either 
   }
 });
 
-test('Auto dances through quiet music, rests, responds to a drop and fades out in silence',()=>{
-  const show=new Sequence(16,colors);
-  show.dancers=7;
-  show.cycle=false;
-  const d=show.director;
-  const quiet={elapsed:4,dropAge:8,intensity:.2};
-  const advance=(n,audible=true)=>{for(let i=0;i<n;i++) d.advance(.05,.5,quiet,audible);};
-  advance(30,false);
-  assert.equal(show.danceMode,0);
-  advance(20);
-  assert.equal(show.danceMode,6);
-  assert.equal(show.danceOpacity,1);
-  advance(78);
-  assert.equal(show.danceMode,0);
-  d.advance(.05,.5,{...quiet,dropAge:0,intensity:1},true);
-  assert.equal(show.danceMode,4);
-  assert.ok(show.danceOpacity>0);
-  advance(35,false);
-  assert.equal(show.danceMode,0);
-  show.dancers=3;
-  assert.equal(show.danceOpacity,1);
-  assert.equal(show.danceMode,3);
+test('All dancer modes require audible recurring beats and stop on quiet or sustained audio',()=>{
+  for(let mode=1;mode<=7;mode++) {
+    const show=new Sequence(16,colors);
+    Object.assign(show,{dancers:mode,dancerShare:1,cycle:false});
+    const play=(level,pulse,n=120)=>{
+      for(let i=0;i<n;i++) show.advance(1/60,pulse && i%30===0,[level,0,0,0,0,0]);
+    };
+    play(.001,true);
+    play(.1,false);
+    play(.1,true,30);
+    assert.equal(show.danceOpacity,0);
+    assert.equal(show.danceBeat,0);
+    play(.1,true);
+    assert.equal(show.danceOpacity,1);
+    play(.1,false);
+    assert.equal(show.danceOpacity,0);
+    play(.1,true);
+    assert.equal(show.danceOpacity,1);
+    play(.001,true,45);
+    assert.equal(show.danceOpacity,0);
+    const frozen=show.danceBeat;
+    play(0,false);
+    assert.equal(show.danceBeat,frozen);
+  }
+});
+
+test('Dancers percentage increases screen time from zero to every rhythmic beat',()=>{
+  for(const dancerShare of [0,.25,.5,.75,1]) {
+    const d=new Sequence(16,colors).director;
+    let visible=0;
+    for(let i=0;i<1920;i++) {
+      d.advance(1/60,.5,{elapsed:4,dropAge:8,intensity:.8},true,dancerShare);
+      visible+=d.opacity;
+    }
+    assert.ok(Math.abs(visible/1920-dancerShare)<.02);
+  }
+});
+
+test('An isolated bass hit and irregular onsets do not start a dance',()=>{
+  const rhythm=new Sequence(16,colors).rhythm;
+  for(const gap of [.25,.6,.4,.6,.4,.6]) {
+    rhythm.advance(gap,.5,true,.12,.12);
+    assert.equal(rhythm.active,false);
+  }
+  rhythm.advance(.6,.5,true,.12,.12);
+  assert.equal(rhythm.active,true);
 });
 
 test('Dance edits repeat and reverse a shared beat while trails follow the edited poses',()=>{
@@ -355,10 +390,10 @@ test('Pop shuffles six directions and radial ripples reverse symmetrically',()=>
 test('Auto keeps Pop on a drop, locks mixed tiles to one pose and restores delays',()=>{
   const show=new Sequence(16,colors);
   Object.assign(show,{dancers:7,time:0,glow:0,danceBeat:4});
-  Object.assign(show.director,{mode:3,remaining:.1});
+  Object.assign(show.director,{mode:3,phase:7.9});
   show.director.advance(.01,.5,{elapsed:2,dropAge:0},true);
   assert.equal(show.danceMode,3);
-  assert.ok(show.director.remaining>=3);
+  assert.equal(show.director.phase,0);
   const samples=[];
   const ctx={save(){},restore(){},clearRect(){},translate(){},scale(){},beginPath(){},rect(){},clip(){}};
   const document={createElement:()=>({getContext:()=>ctx})};

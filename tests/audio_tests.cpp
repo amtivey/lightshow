@@ -346,20 +346,33 @@ int main(int argc, char**) {
     fx.advance(2,.5f,true,loud,music,11);
     fx.advance(.25f,.5f,false,loud,music,11.5);
     assert(fx.sample(11.5)==10.5 && fx.sample(11.5,.125)==10.625);
-    DanceDirector director;
-    Dynamics quiet;
-    quiet.elapsed=4;
-    quiet.intensity=.18f;
-    for (int i=0;i<30;++i) director.advance(.05f,.5f,quiet,true);
-    assert(director.mode==6 && director.opacity==1);
-    for (int i=0;i<80;++i) director.advance(.05f,.5f,quiet,true);
-    assert(director.mode==0);
-    quiet.dropAge=0;
-    director.advance(.05f,.5f,quiet,true);
-    assert(director.mode==4 && director.opacity>0);
-    quiet.dropAge=1;
-    for (int i=0;i<40;++i) director.advance(.05f,.5f,quiet,false);
-    assert(director.mode==0 && director.opacity==0);
+    for (int mode : {1,7}) {
+        Show dance;
+        dance.dancers=mode;
+        dance.dancerShare=1;
+        Signal input{};
+        auto play=[&](float level,bool pulse,int frames) {
+            input.levels[0]=level;
+            for (int i=0;i<frames;i++) {
+                if (pulse && i%30==0) ++input.beats;
+                dance.advance(input,1.f/60);
+            }
+        };
+        play(.002f,true,120);
+        play(.12f,false,120);
+        assert(!dance.danceOpacity() && !dance.danceBeat);
+        play(.12f,true,120);
+        assert(dance.danceOpacity()==1 && dance.danceBeat>0);
+        play(.12f,false,120);
+        assert(!dance.danceOpacity());
+        play(.12f,true,120);
+        assert(dance.danceOpacity()==1);
+        play(0,false,40);
+        assert(!dance.danceOpacity());
+        dance.dancerShare=0;
+        play(.12f,true,120);
+        assert(!dance.danceOpacity());
+    }
     for (int rate : {44100, 48000, 96000}) testBands(rate);
     if (argc > 1) {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);

@@ -113,6 +113,10 @@ Hit Controls::at(float x, float y) const {
 
 void Controls::heading(const Show&, const AudioState& audio, bool full, bool maximized) {
     float y = 34;
+    if (button(about,16,y-19,120,38) && menu==none && idle>.4f) {
+        box(18,57,116,26,10,0x151522,.94f);
+        label(L"About Luma   I",29,70,98,2);
+    }
     constexpr float bars[]{4, 9, 14, 8, 4};
     constexpr UINT32 hues[]{0x6edcff,0x8fa8ff,0xa78bff,0xd27afa,0xff8cc5};
     for (int i = 0; i < 5; ++i) {
@@ -261,14 +265,16 @@ void Controls::settings(const Show& show, float x, float bottom) {
     label(L"Adjustments",x+20,top+25,160,1);
     button(reset,x+211,top+11,63,30);
     label(L"Reset",x+211,top+25,63,0,accent,DWRITE_TEXT_ALIGNMENT_CENTER);
-    float values[]{show.sensitivity,show.motion,show.glow,show.psychedelia};
-    const wchar_t* names[]{L"Sensitivity",L"Motion",L"Glow",L"Psychedelia"};
-    for (int i = 0; i < 4; ++i) {
-        float y = top+62+51*i;
-        label(names[i],x+20,y,140);
-        label(std::to_wstring(lroundf(values[i]*100))+L"%",x+191,y,79,2,muted,DWRITE_TEXT_ALIGNMENT_TRAILING);
-        float pos = values[i]*124;
-        y += 21;
+    float values[]{show.sensitivity,show.motion,show.glow,show.psychedelia,show.dancerShare};
+    const wchar_t* names[]{L"Sensitivity",L"Motion",L"Glow",L"Psychedelia",L"Dancers"};
+    for (int i = 0; i < 5; ++i) {
+        float y = top+57+41*i;
+        label(names[i],x+20,y,168);
+        int percent=lroundf(values[i]*100);
+        auto value=std::to_wstring(percent)+L"%";
+        label(value,x+191,y,79,2,muted,DWRITE_TEXT_ALIGNMENT_TRAILING);
+        float pos = values[i]*(i==4 ? 248 : 124);
+        y += 18;
         auto r = RectF(x+21,y-13,x+269,y+13);
         hits.push_back({slider,i,r});
         box(r.left,y-2,248,4,2,white,.18f);
@@ -278,7 +284,7 @@ void Controls::settings(const Show& show, float x, float bottom) {
     stroke(x+20,bottom-190,x+270,bottom-190,white,1,.11f);
     for (auto action : {mirror,dancers}) {
         float center = bottom-(action==mirror ? 164.5f : 122.5f);
-        label(action==mirror ? L"Mirrors" : L"Dancers",x+20,center,86);
+        label(action==mirror ? L"Mirrors" : L"Dance mode",x+20,center,86);
         for (int dir : {-1,1}) {
             float cx = x+190+dir*67;
             button(action,cx-16,center-16,32,32,dir);
@@ -345,6 +351,31 @@ void Controls::draw(ID2D1RenderTarget* target, const Show& show, const AudioStat
     heading(show,audio,full,maximized);
     toolbar(show,full);
     if (menu == device) devices(audio);
+    if (menu == about) {
+        float x=(width-444)/2, top=(height-332)/2;
+        panel(x,top,444,332,19);
+        label(L"About Luma",x+22,top+29,260,3);
+        button(about,x+391,top+11,36,36);
+        stroke(x+403,top+23,x+415,top+35,white,1.6f);
+        stroke(x+403,top+35,x+415,top+23,white,1.6f);
+        label(L"Created by Mat Tivey",x+22,top+57,340,1,accent);
+        stroke(x+22,top+83,x+422,top+83,white,1,.15f);
+        label(L"Dance footage on Pexels",x+22,top+105,364,1);
+        constexpr const wchar_t* locations[]{L"Window",L"Red studio",L"Pink studio"};
+        constexpr const wchar_t* videos[]{L"Video by RDNE Stock project",L"Video by Andres Daza",L"Video by Katrin Bolovtsova"};
+        constexpr UINT32 hues[]{0x83d5ff,0xff8877,0xf7a1ee};
+        for (int i=0;i<3;i++) {
+            float cy=top+155+64.f*i;
+            button(footage,x+12,cy-31,420,62,i);
+            box(x+22,cy-28,48,56,8,hues[i],1);
+            drawCreditDancer(dc,ink(0x100e1e),i,show.danceBeat,x+46,cy,56);
+            label(locations[i],x+86,cy-11,270,1,hues[i]);
+            label(videos[i],x+86,cy+11,280,0);
+            stroke(x+402,cy+4,x+412,cy-6,accent,1.5f);
+            stroke(x+403,cy-6,x+412,cy-6,accent,1.5f);
+            stroke(x+412,cy-6,x+412,cy+3,accent,1.5f);
+        }
+    }
     brush.Reset();
     checkHR(dc->EndDraw());
 }

@@ -150,39 +150,71 @@ class Dynamics {
   get drive() { return .08+1.13*this.intensity+.33*this.burst; }
 }
 
-// Auto counts musical beats independently of scene shuffle. A bass return
-// interrupts either a rest or a groove, then holds the formation for a phrase.
+// Confirm a pulse with repeated onsets. Allow a kick to peak just after detection.
+class DanceRhythm {
+  age=10;
+  quiet=10;
+  pending=0;
+  hits=0;
+  spacing=0;
+  active=false;
+  advance(dt,period,beat,rms,reference) {
+    this.age+=dt;
+    const loud=rms>=Math.max(.014,reference*.17);
+    this.quiet=loud ? 0 : this.quiet+dt;
+    if(beat) this.pending=.09;
+    if(this.age>Math.min(1.4,Math.max(.8,period*1.8))) this.hits=0;
+    if(this.pending>0 && loud) {
+      // Require a repeatable interval on entry, allowing half- and double-time hits.
+      if(this.hits===2) {
+        const ratio=this.age/this.spacing;
+        if(![.5,1,2].some(n=>Math.abs(ratio/n-1)<.24)) this.hits=1;
+      }
+      this.spacing=this.age;
+      this.hits=Math.min(3,this.hits+1);
+      this.age=this.pending=0;
+    }
+    this.pending=Math.max(0,this.pending-dt);
+    this.active=this.hits>=3 && this.quiet<.35;
+  }
+}
+
 class DanceDirector {
   mode=0;
-  remaining=1;
+  phase=0;
   opacity=0;
-  silent=0;
   groove=0;
   peak=0;
+  pendingDrop=0;
 
-  advance(dt,period,d,audible) {
+  advance(dt,period,d,active,dancerShare=0.5,selection=7) {
     const beats=dt/period;
-    this.silent=audible ? 0 : this.silent+dt;
-    this.remaining-=beats;
-    const drop=d.elapsed>0 && d.dropAge===0;
-    if (drop && this.mode===3) {
-      this.remaining=Math.max(this.remaining,4);
-    } else if (drop) {
-      this.mode=[4,3,4,5,4,2,4,5][this.peak++%8];
-      this.remaining=12;
-    } else if (this.silent>.65) {
-      this.remaining=0;
-    } else if (!this.mode && this.remaining<=0 && audible) {
-      this.mode=(d.intensity<.48 ? [6,5,1,6,5,1] : [2,3,6,2,1,6])[this.groove++%6];
-      this.remaining=8;
+    this.pendingDrop=d.elapsed>0 && d.dropAge===0 ? 1.5 : Math.max(0,this.pendingDrop-dt);
+    const drop=active && this.pendingDrop>0;
+    if(drop) this.pendingDrop=0;
+    if(!active || !selection || dancerShare<=0) {
+      this.phase=0;
+      this.opacity=Math.max(0,this.opacity-dt*7);
+      if(!this.opacity || !selection || dancerShare<=0) this.mode=this.opacity=0;
+      return false;
     }
-    if (!this.mode) return;
-    if (this.remaining>0) this.opacity=Math.min(1,this.opacity+beats*(d.dropAge<.35 ? 5 : .72));
-    else this.opacity=Math.max(0,this.opacity-beats*.7);
-    if (!this.opacity) {
-      this.mode=0;
-      this.remaining=5;
+    // Keep short appearances legible even near the Patterns end of the slider.
+    const duration=Math.max(4,16*dancerShare);
+    const cycle=duration/dancerShare;
+    this.phase+=beats;
+    const restart=this.phase>=cycle || (drop && dancerShare>=.5);
+    if(restart) this.phase=0;
+    if(this.phase<duration) {
+      if(selection!==7) this.mode=selection;
+      else if(drop && this.mode!==3) this.mode=[4,3,4,5,4,2,4,5][this.peak++%8];
+      else if(!this.mode || (restart && !drop))
+        this.mode=(d.intensity<.48 ? [6,5,1,6,5,1] : [2,3,6,2,1,6])[this.groove++%6];
+      this.opacity=Math.min(1,this.opacity+beats*(drop ? 5 : 1.5));
+    } else {
+      this.opacity=Math.max(0,this.opacity-beats*1.5);
+      if(!this.opacity) this.mode=0;
     }
+    return drop && this.phase<duration;
   }
 }
 
@@ -327,12 +359,14 @@ class Sequence {
   interval = 8;
   cycle = true;
   period = .5;
-  dancers = 0;
+  dancers = 7; // Auto
+  dancerShare = .5;
+  rhythm = new DanceRhythm();
   director = new DanceDirector();
   danceFX = new DanceEffects();
   cast = new DanceCast();
   get danceMode() { return this.dancers===7 ? this.director.mode : this.dancers; }
-  get danceOpacity() { return this.dancers===7 ? this.director.opacity : 1; }
+  get danceOpacity() { return this.dancers && this.dancerShare>0 ? this.director.opacity : 0; }
   danceBeat = 0;
   danceRate = 2;
   progress = 1;
@@ -397,17 +431,16 @@ class Sequence {
     if (levels) this.dynamics.advance(levels,dt);
     if (this.colorProgress<1) this.fadeColors(dt);
     if (this.progress<1) this.fade(dt);
-    if (this.dancers===7) this.director.advance(dt,this.period,this.dynamics,
-      levels?.some(v=>v>.0002) ?? false);
-    if (this.motion>0) this.cast.advance(this.danceMode,dt/this.period,beat,
-      this.dynamics.elapsed>0 && this.dynamics.dropAge===0);
+    this.rhythm.advance(dt,this.period,beat,levels ? 2.2*Math.hypot(...levels) : 0,this.dynamics.reference);
+    const danceDrop=this.director.advance(dt,this.period,this.dynamics,this.rhythm.active,this.dancerShare,this.dancers);
+    if (this.motion>0) this.cast.advance(this.danceMode,dt/this.period,beat,danceDrop);
     else this.cast.enter(this.danceMode);
     // Ease into tempo changes. Never jump to a different pose on a kick.
     let rate=Math.min(2.65,Math.max(1.5,1/this.period));
     rate*=.65+.58*this.dynamics.intensity+.42*this.dynamics.burst;
     if (beat) rate+=.42*(Math.round(this.danceBeat)-this.danceBeat);
     this.danceRate+=(rate-this.danceRate)*(1-Math.exp(-dt*6));
-    this.danceBeat+=dt*this.danceRate*this.motion;
+    if(this.rhythm.active) this.danceBeat+=dt*this.danceRate*this.motion;
     this.danceFX.advance(dt,this.period,beat,this.dynamics,levels,this.danceBeat);
     this.sinceBeat += dt;
     if (levels && this.sections.advance(levels,beat,dt) && this.cycle) {

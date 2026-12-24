@@ -10,6 +10,8 @@
 namespace luma {
 using Microsoft::WRL::ComPtr;
 inline void checkHR(HRESULT hr) { if (FAILED(hr)) throw hr; }
+void drawCreditDancer(ID2D1RenderTarget* target, ID2D1Brush* brush, int dancer,
+                      double beat, float x, float y, float height);
 
 class Graphics {
     using VS = ComPtr<ID3D11VertexShader>;

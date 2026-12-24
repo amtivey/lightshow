@@ -47,6 +47,36 @@ document.addEventListener('pointerdown',e => {
 document.addEventListener('pointermove',wake);
 document.addEventListener('focusin',wake);
 
+const about=$('#about');
+const portraits=all('#about canvas').map(canvas=>canvas.getContext('2d'));
+const performances=[windowFrames,stageFrames,studioFrames];
+function drawCredits() {
+  portraits.forEach((ctx,i)=>{
+    ctx.clearRect(0,0,360,540);
+    ctx.fillStyle='#100e1e';
+    silhouette(ctx,performances[i],show.danceBeat);
+  });
+}
+function openAbout() {
+  openMenu();
+  drawCredits();
+  about.showModal();
+}
+$('#credits').onclick=openAbout;
+about.onclick=e=>{
+  const r=about.getBoundingClientRect();
+  if(e.target===about && (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom)) about.close();
+};
+about.onclose=()=>{
+  if(location.hash==='#about') history.replaceState(null,'',location.href.split('#')[0]);
+  wake();
+};
+if(location.hash==='#about') openAbout();
+window.addEventListener('hashchange',()=>{
+  if(location.hash==='#about') openAbout();
+  else if(about.open) about.close();
+});
+
 const tick = '<svg class="tick"><use href="#check"/></svg>';
 function choices(target,names,icon,select) {
   names.forEach((name,i) => {
@@ -105,9 +135,13 @@ function pause(value) {
 $('#toggle').onclick = () => pause(!show.paused);
 const sliders = all('input[type=range]');
 for (const el of sliders) {
-  el.oninput = () => {
+  el.oninput = event => {
     show[el.id] = Number(el.value)/100;
     el.previousElementSibling.value = el.value+'%';
+    if(el.id==='dancerShare') {
+      el.setAttribute('aria-valuetext',el.value+'%');
+      if(event && show.dancers===0 && show.dancerShare>0) chooseDance(1);
+    }
   };
   el.oninput();
 }
@@ -124,7 +158,10 @@ shuffle(true);
 const danceOrder=[0,7,1,2,3,4,5,6];
 function chooseDance(direction) {
   const index=danceOrder.indexOf(show.dancers);
-  show.dancers=direction ? danceOrder[(index+direction+8)%8] : 0;
+  setDanceMode(direction ? danceOrder[(index+direction+8)%8] : 0);
+}
+function setDanceMode(mode) {
+  show.dancers=mode;
   if (show.dancers===7) show.director=new DanceDirector();
   show.cast.enter(show.danceMode);
   $('#dance').textContent=['Off','Solo','Mirrors','Pop','Trio','Stage','Haze','Auto'][show.dancers];
@@ -145,8 +182,8 @@ $('#prevMirror').onclick = () => chooseMirror(show.mirror.mode-1);
 $('#nextMirror').onclick = () => chooseMirror(show.mirror.mode+1);
 $('#mirror').onclick = () => chooseMirror(0);
 $('#reset').onclick = () => {
-  for (const el of sliders) { el.value='100'; el.oninput(); }
-  chooseDance(0);
+  for (const el of sliders) { el.value=el.defaultValue; el.oninput(); }
+  setDanceMode(7);
   show.mirror = new Mirrors();
   $('#mirror').textContent = 'Auto';
   shuffle(true,8);
@@ -166,6 +203,8 @@ document.onfullscreenchange = () => {
 };
 const bars = Array.from({length:8},() => $('#meter').appendChild(document.createElement('i')));
 sound.changed = () => {
+  show.rhythm=new DanceRhythm();
+  show.director=new DanceDirector();
   if (sound.mode!=='idle') {
     show.dynamics=new Dynamics();
     show.mood=new Mood();
@@ -211,6 +250,10 @@ window.addEventListener('drop',e => {
 window.addEventListener('pagehide',() => sound.stop());
 document.addEventListener('keydown',e => {
   if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (about.open) {
+    if(e.key.toLowerCase()==='i') about.close();
+    return;
+  }
   if (e.target.matches('input') && (e.key.startsWith('Arrow') || e.key===' ')) return;
   if (e.key===' ' && e.target.matches('button:focus-visible')) return;
   const key = e.key.toLowerCase();
@@ -225,6 +268,7 @@ document.addEventListener('keydown',e => {
     ' ': () => pause(!show.paused), arrowleft: () => scene(show.scene-1), arrowright: () => scene(show.scene+1),
     p: () => palette(show.palette+1), f: fullscreen, s: () => openMenu('settings'), d: () => openMenu('sources'),
     v: () => chooseDance(1),
+    i: openAbout,
     m: () => chooseMirror(0),
     k: () => {
       $('#psychedelia').value = show.psychedelia ? '0' : '100';
@@ -261,6 +305,7 @@ function animate(now) {
     bars.forEach((bar,i) => bar.style.height = (2+17*sound.spectrum[i*7+4])+'px');
   }
   render(show,sound);
+  if(about.open && !show.paused && show.motion>0) drawCredits();
   requestAnimationFrame(animate);
 }
 function useCanvas(error) {

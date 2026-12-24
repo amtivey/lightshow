@@ -173,7 +173,7 @@ function fallback(canvas) {
       ctx.stroke();
     }
     });
-    if (show.danceMode===2) drawDancers(ctx,pose(show,w/h),show,w,h);
+    if (show.danceOpacity>0 && show.danceMode===2) drawDancers(ctx,pose(show,w/h),show,w,h);
     screen.globalCompositeOperation='source-over';
     screen.fillStyle='#070812';
     screen.fillRect(0,0,w,h);
@@ -201,6 +201,6 @@ function fallback(canvas) {
       screen.stroke();
     }
     screen.restore();
-    if (show.danceMode===1 || show.danceMode>=3) drawDancers(screen,pose(show,w/h),show,w,h);
+    if (show.danceOpacity>0 && (show.danceMode===1 || show.danceMode>=3)) drawDancers(screen,pose(show,w/h),show,w,h);
   };
 }

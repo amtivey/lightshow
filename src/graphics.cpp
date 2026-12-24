@@ -90,6 +90,20 @@ void silhouette(ID2D1Factory* factory, ID2D1RenderTarget* target, ID2D1Brush* br
 static_assert(sizeof(Frame) == 448);
 }
 
+void drawCreditDancer(ID2D1RenderTarget* target, ID2D1Brush* brush, int dancer,
+                      double beat, float x, float y, float height) {
+    const Clip clips[]{windowDance,stage,studio};
+    ComPtr<ID2D1Factory> factory;
+    target->GetFactory(&factory);
+    D2D1::Matrix3x2F original;
+    target->GetTransform(&original);
+    float factor=height/540;
+    target->SetTransform(D2D1::Matrix3x2F::Scale(factor,factor)*
+                         D2D1::Matrix3x2F::Translation(x-180*factor,y-height*.5f)*original);
+    silhouette(factory.Get(),target,brush,clips[dancer],beat,0);
+    target->SetTransform(original);
+}
+
 Graphics::Graphics(HWND window) {
     D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
     auto init = [&](D3D_DRIVER_TYPE driver) {
@@ -222,7 +236,7 @@ void Graphics::render(const Show& show) {
     const auto& d = show.dynamics;
     float g = show.sensitivity*d.drive();
     Frame cb{};
-    int mode=show.danceMode();
+    int mode=show.danceOpacity()>0 ? show.danceMode() : 0;
     cb.danceOpacity=show.danceOpacity();
     cb.danceBlur=show.danceBlur();
     cb.tileScale=float(show.cast.tileScale());

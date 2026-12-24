@@ -1,5 +1,7 @@
 # Luma
 
+Created by Mat Tivey. Select the LUMA logo or press **I** to open About. Each video credit shows its own dance loop on the shared music clock, even when the main dancer effect is off.
+
 A real-time music visualizer for WebGPU and Windows. Sixteen scenes include fractals, plasma tunnels and spiral galaxies. Scenes, colours and mirrors shuffle on the beat. Big changes in the sound can trigger a faster switch.
 
 Luma measures energy before automatic gain so quieter passages soften the glow and slow the motion. When the bass comes back much stronger than recent kicks, a ripple and radial burst sweep across the scene.
@@ -14,7 +16,9 @@ Both versions default to **Follow music**. They estimate mood from sustained ene
 
 Press **S** for settings, **F** for fullscreen and **A** to toggle automatic scene changes. Run `node web.mjs --pack` to generate a standalone `Luma.html`.
 
-Press **V** once from Off to select **Auto**, or use **Adjustments → Dancers**. Auto brings dancers in for short phrases, leaves breaks for the lightshow and responds immediately to a bass drop. It runs independently of scene shuffle. Press **V** again to cycle through Solo (yellow echo), Mirrors, Pop (palette tiles), Trio (red backlight), Stage (reflected spotlights), Haze (blue fog) and Off. Clicking the mode name turns the dancers off.
+Luma starts in **Auto** with **Dancers** at 50%. Reset restores both defaults. Press **V** or use **Adjustments → Dance mode** to cycle through Solo (yellow echo), Mirrors, Pop (palette tiles), Trio (red backlight), Stage (reflected spotlights), Haze (blue fog), Off and Auto. Clicking the mode name turns the dancers off.
+
+**Dancers** controls screen time during rhythmic sections. At 0% you see patterns only. The default 50% gives roughly eight beats of dancers and eight of patterns. At 100% the dancers stay on while the beat holds. Moving the slider to a positive value from Off enables Auto. Bass drops can start a fresh phrase. Auto and manual modes both wait for three audible hits and fade out when the music gets quiet or the beat stops. The About portraits hold their poses during these breaks.
 
 Solo, Haze and Pop shuffle through all three dancers on entry and morph between outlines every 16 detected beats. In Trio and Stage, the first big bass drop and every other one after it pick a random leader from a shuffled bag. The other dancers follow her tracked joints for one beat. As rings contract, the trio cuts directly to a single six-arm silhouette for six beats. Bass stretches the delay between arm pairs from 0.14 to 0.30 beats. Bass and treble widen the spread. On the eighth beat, the rings burst outward in a flare as the dancers reappear in new lanes and blend back into independent routines. These changes also apply in Auto.
 

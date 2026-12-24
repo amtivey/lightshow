@@ -7,7 +7,7 @@ namespace luma {
 enum class Action {
     none, surface, pause, previous, next, scene, palette, adjust, fullscreen,
     device, minimize, maximize, close, selectScene, selectPalette, selectDevice,
-    cycle, slider, reset, scroll, dancers, mirror, cadence
+    cycle, slider, reset, scroll, dancers, mirror, cadence, about, footage
 };
 struct Hit {
     Action action = Action::none;

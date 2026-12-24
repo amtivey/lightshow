@@ -92,9 +92,10 @@ async function webGPU(canvas, onFailure) {
     show.colors.forEach((color,i) => floats.set(color,16+i*4));
     floats.set(s.spectrum,36);
     floats.set([fx,show.mirror.from,show.mirror.current,show.mirror.blend],100);
-    floats.set([d.intensity,burst,d.dropAge,show.danceMode,show.danceOpacity,
+    const danceMode=show.danceOpacity>0 ? show.danceMode : 0;
+    floats.set([d.intensity,burst,d.dropAge,danceMode,show.danceOpacity,
                 show.danceBlur,show.cast.tileScale,show.cast.ripple],104);
-    if (show.danceMode) device.queue.copyExternalImageToTexture(
+    if (danceMode) device.queue.copyExternalImageToTexture(
       {source:pose(show,w/h)},{texture:figure,premultipliedAlpha:true},[960,540]);
     const encoder = device.createCommandEncoder();
     function begin(view, load) {
