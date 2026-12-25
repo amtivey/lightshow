@@ -1,5 +1,7 @@
 # Luma
 
+> **Photosensitivity warning:** Luma shows flashing lights and patterns that may trigger seizures in people with photosensitive epilepsy. If you feel unwell, stop and seek medical advice.
+
 Created by Mat Tivey. Select the LUMA logo or press **I** to open About. Each video credit shows its own dance loop on the shared music clock, even when the main dancer effect is off.
 
 A real-time music visualizer for WebGPU and Windows. Sixteen scenes include fractals, plasma tunnels and spiral galaxies. Scenes, colours and mirrors shuffle on the beat. Big changes in the sound can trigger a faster switch.

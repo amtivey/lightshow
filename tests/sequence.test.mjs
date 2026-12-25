@@ -592,3 +592,103 @@ test('Bass stretches the delay and treble adds spread with a smooth release',()=
   update(0,0);
   assert.ok(fx.armSpread<spread && fx.armDelay>.14);
 });
+
+const warningText='Luma shows flashing lights and patterns that may trigger seizures in people with photosensitive epilepsy. '+
+  'If you feel unwell, stop and seek medical advice.';
+
+// Runs the real app against a stub page. Without navigator.gpu it takes the Canvas 2D path.
+async function startApp({saved={},hash='',storage}={}) {
+  const elements=new Map(), listeners={}, frames=[], played=[];
+  const listen=(type,fn)=>(listeners[type]??=[]).push(fn);
+  const element=()=>({
+    style:{},dataset:{},classList:{add(){},remove(){},toggle(){}},open:false,
+    setAttribute(){},getAttribute(){},insertAdjacentHTML(){},replaceWith(){},pause(){},
+    appendChild:child=>child,cloneNode:element,getContext:()=>({}),
+    showModal(){assert.equal(this.open,false);this.open=true;},
+    close(){this.open=false;this.onclose?.();}
+  });
+  const $=selector=>elements.get(selector) || elements.set(selector,element()).get(selector);
+  const location={hash,href:'http://localhost/'+hash};
+  const page={
+    document:{querySelector:$,querySelectorAll:()=>[],createElement:element,addEventListener:listen,body:element()},
+    window:{addEventListener:listen},navigator:{},console:{warn(){}},location,
+    history:{replaceState(){location.hash='';}},setTimeout(){},clearTimeout(){},
+    requestAnimationFrame:fn=>frames.push(fn),
+    localStorage:storage || {getItem:key=>saved[key] ?? null,setItem(key,value){saved[key]=value;}}
+  };
+  const scripts=[...source('index.html').matchAll(/<script src="([\w-]+\.js)">/g)].map(match=>source(match[1]));
+  const {show,sound}=runInNewContext(scripts.join('\n')+'\n;({show,sound})',page);
+  sound.play=async file=>{played.push(file);};
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  await settle();
+  return {$,show,frames,played,saved,settle,
+    fire(type,event={}) {
+      for(const fn of listeners[type]) fn({preventDefault(){},target:{matches:()=>false,closest:()=>null},...event});
+    }};
+}
+
+test('The first start holds the visuals until the viewer continues',async()=>{
+  const app=await startApp();
+  assert.equal(app.$('#warning').open,true);
+  assert.equal(app.frames.length,0);
+  app.$('#accept').onclick();
+  await app.settle();
+  assert.equal(app.$('#warning').open,false);
+  assert.equal(app.$('#about').open,false);
+  assert.equal(app.frames.length,1);
+});
+
+test('Shortcuts, dropped files, Escape and #about cannot get past the warning',async()=>{
+  const app=await startApp({hash:'#about'});
+  const {scene,paused}=app.show;
+  for(const key of ['i','f',' ','ArrowRight','2','v','h','Escape']) app.fire('keydown',{key});
+  app.fire('drop',{dataTransfer:{files:['song.mp3']}});
+  app.fire('hashchange');
+  app.$('#warning').close(); // Browsers can close a dialog on Escape or Back.
+  await app.settle();
+  assert.equal(app.$('#warning').open,true);
+  assert.equal(app.$('#about').open,false);
+  assert.deepEqual([app.show.scene,app.show.paused],[scene,paused]);
+  assert.equal(app.frames.length+app.played.length,0);
+  assert.deepEqual(app.saved,{});
+  app.$('#accept').onclick();
+  await app.settle();
+  assert.equal(app.$('#about').open,true);
+  assert.equal(app.frames.length,1);
+  app.$('#about').close();
+  app.fire('keydown',{key:'2'});
+  app.fire('drop',{dataTransfer:{files:['song.mp3']}});
+  assert.equal(app.show.scene,1);
+  assert.deepEqual(app.played,['song.mp3']);
+});
+
+test('Later starts skip the warning, even after Reset',async()=>{
+  const first=await startApp();
+  first.$('#accept').onclick();
+  first.$('#reset').onclick();
+  const later=await startApp({saved:first.saved,hash:'#about'});
+  assert.equal(later.$('#warning').open,false);
+  assert.equal(later.$('#about').open,true);
+  assert.equal(later.frames.length,1);
+});
+
+test('Blocked storage shows the warning every time and the app still starts',async()=>{
+  const blocked=()=>{throw Error('Access denied');};
+  for(const getItem of [blocked,()=>null]) for(let start=0;start<2;start++) {
+    const app=await startApp({storage:{getItem,setItem:blocked}});
+    assert.equal(app.$('#warning').open,true);
+    app.$('#accept').onclick();
+    await app.settle();
+    assert.equal(app.$('#warning').open,false);
+    assert.equal(app.frames.length,1);
+  }
+});
+
+test('The warning, About and README share the same text',()=>{
+  const html=source('index.html');
+  for(const id of ['warning','about']) {
+    const dialog=html.match(new RegExp('<dialog id="'+id+'"[^]*?</dialog>'))?.[0];
+    assert.ok(dialog?.includes(warningText),id);
+  }
+  assert.ok(source('../README.md').includes(warningText));
+});

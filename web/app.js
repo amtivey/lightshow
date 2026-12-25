@@ -47,6 +47,26 @@ document.addEventListener('pointerdown',e => {
 document.addEventListener('pointermove',wake);
 document.addEventListener('focusin',wake);
 
+// Reset leaves this key alone. Without storage the warning returns on every start.
+const warningKey='luma-warning-accepted';
+const warning=$('#warning');
+let accepted=false;
+try { accepted=localStorage.getItem(warningKey)==='yes'; } catch {}
+const started=new Promise(resolve=>{
+  if(accepted) return resolve();
+  $('#accept').onclick=()=>{
+    accepted=true;
+    try { localStorage.setItem(warningKey,'yes'); } catch {}
+    warning.close();
+    resolve();
+  };
+  // Escape or Back can still close the dialog in browsers without closedby="none".
+  warning.onclose=()=>{ if(!accepted) warning.showModal(); };
+  warning.showModal();
+  // Loading a link with #about moves focus out of the dialog.
+  window.addEventListener('load',()=>$('#warning-title').focus());
+});
+
 const about=$('#about');
 const portraits=all('#about canvas').map(canvas=>canvas.getContext('2d'));
 const performances=[windowFrames,stageFrames,studioFrames];
@@ -71,8 +91,9 @@ about.onclose=()=>{
   if(location.hash==='#about') history.replaceState(null,'',location.href.split('#')[0]);
   wake();
 };
-if(location.hash==='#about') openAbout();
+started.then(()=>{ if(location.hash==='#about') openAbout(); });
 window.addEventListener('hashchange',()=>{
+  if(!accepted) return;
   if(location.hash==='#about') openAbout();
   else if(about.open) about.close();
 });
@@ -245,11 +266,11 @@ $('#file').onchange = e => {
 window.addEventListener('dragover',e => e.preventDefault());
 window.addEventListener('drop',e => {
   e.preventDefault();
-  if (e.dataTransfer.files.length) play(e.dataTransfer.files[0]);
+  if (accepted && e.dataTransfer.files.length) play(e.dataTransfer.files[0]);
 });
 window.addEventListener('pagehide',() => sound.stop());
 document.addEventListener('keydown',e => {
-  if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (!accepted || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
   if (about.open) {
     if(e.key.toLowerCase()==='i') about.close();
     return;
@@ -320,4 +341,4 @@ function useCanvas(error) {
   if (error.message !== 'WebGPU unavailable') notice(error.message.slice(0,160));
 }
 webGPU($('#visual'),useCanvas).then(draw => render=draw).catch(useCanvas)
-  .finally(()=>requestAnimationFrame(animate));
+  .then(()=>started).then(()=>requestAnimationFrame(animate));
