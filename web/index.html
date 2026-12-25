@@ -91,6 +91,8 @@
   <h1 id="about-title">About Luma</h1>
   <p class="byline">Created by <strong>Mat Tivey</strong></p>
   <p>Luma turns music into light, colour and movement, inspired by the 1990s demoscene and rave culture.</p>
+  <h2>Photosensitivity warning</h2>
+  <p>Luma shows flashing lights and patterns that may trigger seizures in people with photosensitive epilepsy. If you feel unwell, stop and seek medical advice.</p>
   <h2>Dance footage</h2>
   <p>Luma’s silhouettes and choreography come from these three videos on Pexels.</p>
   <div class="performances">
@@ -107,6 +109,12 @@
       <span>Pink studio <b>↗</b><small>Video by Katrin Bolovtsova</small></span>
     </a>
   </div>
+</dialog>
+<dialog id="warning" role="alertdialog" closedby="none" aria-labelledby="warning-title" aria-describedby="warning-text">
+  <!-- Focus starts here so that Space, the pause shortcut, doesn't press Continue. -->
+  <h1 id="warning-title" tabindex="-1" autofocus>Photosensitivity warning</h1>
+  <p id="warning-text">Luma shows flashing lights and patterns that may trigger seizures in people with photosensitive epilepsy. If you feel unwell, stop and seek medical advice.</p>
+  <button id="accept">Continue</button>
 </dialog>
 <div id="notice" role="status" hidden></div>
 <audio id="music" preload="none" loop src="demo.mp3"></audio>
