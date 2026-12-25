@@ -49,6 +49,16 @@ void Controls::panel(float x, float y, float w, float h, float r) {
     box(x,y,w,h,r,0x151522,.965f);
     dc->DrawRoundedRectangle(RoundedRect(RectF(x+.5f,y+.5f,x+w-.5f,y+h-.5f),r,r), ink(white,.19f), 1);
 }
+void Controls::warningText(float x, float y) {
+    // The web app and README.md use the same words.
+    constexpr std::wstring_view text = L"Luma shows flashing lights and patterns that may trigger seizures in people with "
+        L"photosensitive epilepsy. If you feel unwell, stop and seek medical advice.";
+    auto fmt = fonts[0].Get();
+    fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    dc->DrawText(text.data(), UINT32(text.size()), fmt, RectF(x,y,x+400,y+60), ink(white));
+    fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+}
 void Controls::arrow(float x, float y, int dir) {
     stroke(x-4,y-2*dir,x+.5f,y+2.3f*dir,muted,1.55f);
     stroke(x-.5f,y+2.3f*dir,x+4,y-2*dir,muted,1.55f);
@@ -152,6 +162,10 @@ void Controls::heading(const Show&, const AudioState& audio, bool full, bool max
             box(x+area+8+3.6f*i,y-h*.5f,2,h,1,0x87eed8,.87f);
         }
     }
+    windowButtons(full,maximized);
+}
+
+void Controls::windowButtons(bool full, bool maximized) {
     if (full) return;
     for (int i = 0; i < 3; ++i) {
         float cx = width - 26 - 44.f*i;
@@ -335,6 +349,16 @@ void Controls::devices(const AudioState& audio) {
     stroke(x+20,y+83,x+384,y+83,white,1,.1f);
 }
 
+void Controls::warningPanel() {
+    float x=(width-444)/2, top=(height-196)/2;
+    panel(x,top,444,196,19);
+    label(L"Photosensitivity warning",x+22,top+29,400,3);
+    warningText(x+22,top+54);
+    bool hover = button(accept,x+22,top+132,150,42);
+    box(x+22,top+132,150,42,21,hover ? 0xffffff : 0xe3dcff);
+    label(L"Continue   Enter",x+22,top+152.5f,150,0,0x17132d,DWRITE_TEXT_ALIGNMENT_CENTER);
+}
+
 void Controls::draw(ID2D1RenderTarget* target, const Show& show, const AudioState& audio,
                     bool full, bool maximized, float alpha) {
     hits.clear();
@@ -348,24 +372,32 @@ void Controls::draw(ID2D1RenderTarget* target, const Show& show, const AudioStat
     dc->SetTransform(Matrix3x2F::Scale(scale,scale));
     dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     checkHR(dc->CreateSolidColorBrush(ColorF(0xffffff),&brush));
-    heading(show,audio,full,maximized);
-    toolbar(show,full);
+    if (warning) {
+        dc->Clear(ColorF(0x0b0b14));
+        windowButtons(full,maximized);
+        warningPanel();
+    } else {
+        heading(show,audio,full,maximized);
+        toolbar(show,full);
+    }
     if (menu == device) devices(audio);
     if (menu == about) {
-        float x=(width-444)/2, top=(height-332)/2;
-        panel(x,top,444,332,19);
+        float x=(width-444)/2, top=std::min((height-408)/2,height-507);
+        panel(x,top,444,408,19);
         label(L"About Luma",x+22,top+29,260,3);
         button(about,x+391,top+11,36,36);
         stroke(x+403,top+23,x+415,top+35,white,1.6f);
         stroke(x+403,top+35,x+415,top+23,white,1.6f);
         label(L"Created by Mat Tivey",x+22,top+57,340,1,accent);
         stroke(x+22,top+83,x+422,top+83,white,1,.15f);
-        label(L"Dance footage on Pexels",x+22,top+105,364,1);
+        label(L"Photosensitivity warning",x+22,top+101,364,1);
+        warningText(x+22,top+115);
+        label(L"Dance footage on Pexels",x+22,top+193,364,1);
         constexpr const wchar_t* locations[]{L"Window",L"Red studio",L"Pink studio"};
         constexpr const wchar_t* videos[]{L"Video by RDNE Stock project",L"Video by Andres Daza",L"Video by Katrin Bolovtsova"};
         constexpr UINT32 hues[]{0x83d5ff,0xff8877,0xf7a1ee};
         for (int i=0;i<3;i++) {
-            float cy=top+155+64.f*i;
+            float cy=top+238+64.f*i;
             button(footage,x+12,cy-31,420,62,i);
             box(x+22,cy-28,48,56,8,hues[i],1);
             drawCreditDancer(dc,ink(0x100e1e),i,show.danceBeat,x+46,cy,56);
