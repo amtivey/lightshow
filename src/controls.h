@@ -7,7 +7,7 @@ namespace luma {
 enum class Action {
     none, surface, pause, previous, next, scene, palette, adjust, fullscreen,
     device, minimize, maximize, close, selectScene, selectPalette, selectDevice,
-    cycle, slider, reset, scroll, dancers, mirror, cadence, about, footage
+    cycle, slider, reset, scroll, dancers, mirror, cadence, about, footage, accept
 };
 struct Hit {
     Action action = Action::none;
@@ -30,19 +30,23 @@ class Controls {
     void label(std::wstring_view str, float x, float y, float w, int font = 0, UINT32 rgb = 0xf6f6ff,
                DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING);
     void panel(float x, float y, float w, float h, float r);
+    void warningText(float x, float y);
     void arrow(float x, float y, int direction);
     void checkmark(float x, float y);
     void sceneIcon(float x, float y, int scene);
     void swatch(float x, float y, int palette);
     bool button(Action action, float x, float y, float w, float h, int index = 0, bool on = false);
     void heading(const Show& show, const AudioState& state, bool full, bool maximized);
+    void windowButtons(bool full, bool maximized);
     void toolbar(const Show& show, bool full);
+    void warningPanel();
     void devices(const AudioState& audio);
     void settings(const Show& show, float x, float bottom);
 public:
     float scale = 1, mx = -1, my = -1;
     float idle = 0;
     Action menu = Action::none;
+    bool warning = false;
     std::vector<Output> outputs;
     Output pinned;
     int offset = 0, page = 0;
