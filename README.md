@@ -44,6 +44,10 @@ To regenerate the contours, install Python with `mediapipe opencv-contrib-python
 
 Install Visual Studio with the Desktop development with C++ workload and Windows SDK. Run `build.cmd`, then launch `Luma.exe`. The native version uses Direct3D 11 and WASAPI loopback to follow playback on the selected output devices.
 
+## Publishing
+
+Send all work PRs to `dev`, the default branch, for human testing. `main` is live at [virtualarenas.com/lightshow](https://virtualarenas.com/lightshow/). Only Mat merges `dev` into `main`, with a merge commit, never a squash. See [hosting](docs/hosting.md) for setup and rollback.
+
 ## Check a change
 
 - `node --test tests/sequence.test.mjs` checks the web timing, dynamics and shuffle logic.
