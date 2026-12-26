@@ -11,6 +11,7 @@ page=${LIGHTSHOW_PAGE:-https://amtivey.github.io/lightshow/}
 
 repo=$own/repo # its own checkout. Next to it are:
 # failed   the last commit that failed
+# pending-<dev SHA>.html  the validated page until its push succeeds or dev moves
 # checked  the last gh-pages commit that was seen online, or that Mat was told about
 # offline  since when GitHub fails. Not empty once Mat was told
 # log      the last tests and build
@@ -58,7 +59,7 @@ fi
 message="Deploy test version $commit"
 if [ "$(git log -1 --format=%s origin/gh-pages)" = "$message" ] ||
   [ "$commit" = "$(cat "$own/failed" 2>/dev/null)" ]; then
-  rm -f "$own/offline"
+  rm -f "$own/offline" "$own"/pending-*.html
   exit 0
 fi
 
@@ -71,10 +72,10 @@ build() {
     { grep -q "Test version $short" Luma.html && grep -q 'content="noindex"' Luma.html ||
       { echo "Luma.html isn't marked as the test version."; false; }; }
 }
-code=0
-build </dev/null >"$own/log" 2>&1 || code=$?
-[ "$code" -ne 143 ] || exit 0 # it was stopped, as by a restart. The next run starts over
-if [ "$code" -ne 0 ]; then
+
+build_failed() {
+  local code=$1
+  [ "$code" -ne 143 ] || exit 0 # it was stopped, as by a restart. The next run starts over
   echo "lightshow: $short didn't pass the tests or the build, so the test page stays as it is."
   git log -1 --format=%s "$commit"
   echo "https://github.com/amtivey/lightshow/commit/$commit"
@@ -88,10 +89,17 @@ if [ "$code" -ne 0 ]; then
   echo "$commit" >"$own/failed"
   rm -f "$own/offline"
   exit 0
+}
+
+pending=$own/pending-$commit.html
+if [ ! -f "$pending" ]; then
+  rm -f "$own"/pending-*.html
+  build </dev/null >"$own/log" 2>&1 || build_failed "$?"
+  mv Luma.html "$pending"
 fi
 
 # A commit on top of gh-pages with only the page. If someone else pushed in between, this push fails and theirs stays.
-tree=$(printf '100644 blob %s\tindex.html\n' "$(git hash-object -w Luma.html)" | git mktree)
+tree=$(printf '100644 blob %s\tindex.html\n' "$(git hash-object -w "$pending")" | git mktree)
 new=$(git commit-tree "$tree" -p origin/gh-pages -m "$message")
 github push -q "$url" "$new:refs/heads/gh-pages"
-rm -f "$own/offline"
+rm -f "$own/offline" "$pending"

@@ -109,13 +109,34 @@ merge 'refused at first'
 printf '#!/bin/sh\necho refused on purpose\nexit 1\n' >"$LIGHTSHOW_URL/hooks/pre-receive"
 chmod +x "$LIGHTSHOW_URL/hooks/pre-receive"
 silent 'just refused'
+[ -s "$LIGHTSHOW_OWN/log" ] || fail 'the refused commit was not built'
+rm "$LIGHTSHOW_OWN/log" # another test or pack run would recreate it
 touch -d '61 minutes ago' "$LIGHTSHOW_OWN/offline"
 says 'refused on purpose'
 silent 'still refused'
 is_online "$(work rev-parse HEAD^)" 4
+[ ! -e "$LIGHTSHOW_OWN/log" ] || fail 'it rebuilt while the push was refused'
 rm "$LIGHTSHOW_URL/hooks/pre-receive"
+
+# Someone else updated gh-pages before the retry. Keep their commit as the parent.
+other=$(pages -c user.name=Test -c user.email=test@localhost commit-tree 'gh-pages^{tree}' -p gh-pages -m 'by hand again')
+pages update-ref refs/heads/gh-pages "$other"
 silent 'accepted'
-is_online "$commit" 5
+is_online "$commit" 6
+[ "$(pages rev-parse gh-pages^)" = "$other" ] || fail 'the retry lost the intervening commit'
+[ ! -e "$LIGHTSHOW_OWN/log" ] || fail 'it rebuilt on recovery'
+(cd "$tmp/work" && node web.mjs --pack "--test=${commit:0:7}" >/dev/null)
+pages show gh-pages:index.html | cmp - "$tmp/work/Luma.html" || fail 'the retry published a different page'
+
+echo '- a newer dev commit supersedes a refused build'
+merge 'refused and superseded'
+pages config receive.maxInputSize 1
+silent 'refused again'
+[ -s "$LIGHTSHOW_OWN/log" ] || fail 'the new commit was not built'
+pages config --unset receive.maxInputSize
+merge 'newer dev'
+silent 'newer dev'
+is_online "$commit" 7
 
 echo '- the live build and a local copy have no label'
 (cd "$tmp/work" && node web.mjs --pack >/dev/null)
