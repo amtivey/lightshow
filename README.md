@@ -47,6 +47,7 @@ Install Visual Studio with the Desktop development with C++ workload and Windows
 ## Check a change
 
 - `node --test tests/sequence.test.mjs` checks the web timing, dynamics and shuffle logic.
+- `bash tests/dev-page.sh` checks the job that puts `dev` online for testing. See [hosting](docs/hosting.md).
 - `build.cmd test` checks native audio analysis and sequencing.
 - `build.cmd render` renders test frames offscreen.
 - `build.cmd preview` uses FFmpeg to generate a 16-second video in `build/Preview.mp4` and checks the response to the synthesized score.
