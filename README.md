@@ -18,7 +18,9 @@ Both versions default to **Follow music**. They estimate mood from sustained ene
 
 Press **S** for settings, **F** for fullscreen and **A** to toggle automatic scene changes. Run `node web.mjs --pack` to generate a standalone `Luma.html`.
 
-Luma starts in **Auto** with **Dancers** at 50%. Reset restores both defaults. Press **V** or use **Adjustments → Dance mode** to cycle through Solo (yellow echo), Mirrors, Pop (palette tiles), Trio (red backlight), Stage (reflected spotlights), Haze (blue fog), Off and Auto. Clicking the mode name turns the dancers off.
+The web app remembers your adjustments, scene, palette and shuffle choices in this browser. **Adjustments → Reset** clears them and restores the defaults. Sound sources and playback are never saved. If the browser blocks storage, the app starts with the defaults every time.
+
+Luma starts in **Auto** with **Dancers** at 50%. Press **V** or use **Adjustments → Dance mode** to cycle through Solo (yellow echo), Mirrors, Pop (palette tiles), Trio (red backlight), Stage (reflected spotlights), Haze (blue fog), Off and Auto. Clicking the mode name turns the dancers off.
 
 **Dancers** controls screen time during rhythmic sections. At 0% you see patterns only. The default 50% gives roughly eight beats of dancers and eight of patterns. At 100% the dancers stay on while the beat holds. Moving the slider to a positive value from Off enables Auto. Bass drops can start a fresh phrase. Auto and manual modes both wait for three audible hits and fade out when the music gets quiet or the beat stops. The About portraits hold their poses during these breaks.
 
@@ -50,7 +52,7 @@ Send all work PRs to `dev`, the default branch, for human testing. `main` is liv
 
 ## Check a change
 
-- `node --test tests/sequence.test.mjs` checks the web timing, dynamics and shuffle logic.
+- `node --test tests/sequence.test.mjs` checks the web timing, dynamics, shuffle logic and saved settings.
 - `bash tests/dev-page.sh` checks the job that puts `dev` online for testing. See [hosting](docs/hosting.md).
 - `build.cmd test` checks native audio analysis and sequencing.
 - `build.cmd render` renders test frames offscreen.
