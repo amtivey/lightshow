@@ -106,7 +106,10 @@ def install(folder):
         sys.exit('Need cron')
     if not shutil.which('git'):
         sys.exit('Need Git on the cron PATH')
-    head()  # Check Git, network and main before creating anything.
+    try:
+        head()  # Check Git, network and main before creating anything.
+    except (OSError, subprocess.SubprocessError, ValueError):
+        sys.exit("Can't read main from GitHub")
     script = Path(__file__).read_bytes()
     if not test:
         try:
@@ -145,6 +148,9 @@ def build(sha):
 def deploy(action):
     if action == '--remove':
         cron.unlink(missing_ok=True)
+        # Keep the log. deploy.py goes last, so an interrupted removal can be repeated.
+        for name in ('attempt', 'live', 'previous', 'previous-sha', 'site', 'deploy.py'):
+            (lib / name).unlink(missing_ok=True)
         return
     target = Path((lib / 'site').read_text()) / 'index.html'
     if target.parent.resolve() != target.parent:

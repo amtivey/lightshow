@@ -54,7 +54,7 @@ sudo scripts/install.sh --back
 
 ## Stop updates
 
-This removes the cron job, not the live page, account, log or backup. Run the install command again to resume.
+This removes the cron job, the installed script and the backup, so going back is no longer possible. The live page, log and build account stay. Installing again, for the same or another web root, puts the current `main` online, also after a rollback. To change the web root, remove first, then install.
 
 ```sh
 sudo scripts/install.sh --remove

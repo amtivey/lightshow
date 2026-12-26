@@ -40,6 +40,15 @@ grep -q 'Node.js' "$root/error"
 chmod 777 "$site"
 if scripts/install.sh "$root/www" 2> "$root/error"; then exit 1; fi
 chmod 755 "$site"
+mv "$repo" "$repo.offline"
+if scripts/install.sh "$root/www" 2> "$root/error"; then exit 1; fi
+mv "$repo.offline" "$repo"
+grep -q "^Can't read main from GitHub" "$root/error"
+if grep -q Traceback "$root/error"; then exit 1; fi
+for action in --back --remove; do
+  if scripts/install.sh "$action" 2> "$root/error"; then exit 1; fi
+  [[ $(<"$root/error") == 'Nothing is installed.' ]]
+done
 [[ ! -e $lib && ! -e $cron ]]
 scripts/install.sh "$root/www"
 scripts/install.sh "$root/www"
@@ -89,6 +98,36 @@ commit
 poll || { tail -25 "$lib/log"; exit 1; }
 [[ $(<"$lib/live") == "$sha" ]]
 grep -q 'data:audio/mpeg;base64,' "$site/index.html"
+
+# Removing forgets the web root and commit, but keeps the page and log.
+mkdir "$root/wrong"
+if scripts/install.sh "$root/wrong" 2> "$root/error"; then exit 1; fi
+grep -q 'another web root' "$root/error"
+cp "$lib/deploy.py" "$root/waiting.py"
 scripts/install.sh --remove
-[[ ! -e $cron && -s $site/index.html ]]
+[[ ! -e $cron && -s $site/index.html && $(ls "$lib") == log ]]
+python3 -I "$root/waiting.py"  # A job that waited for the lock does nothing.
+if scripts/install.sh --back 2> "$root/error"; then exit 1; fi
+[[ $(<"$root/error") == 'Nothing is installed.' ]]
+
+# Install for the wrong root, remove, then install for the right one.
+echo by-hand > "$site/index.html"
+pack "fs.writeFileSync('Luma.html','fourth')"
+scripts/install.sh "$root/wrong"
+poll
+[[ $(<"$root/wrong/lightshow/index.html") == fourth && $(<"$site/index.html") == by-hand ]]
+scripts/install.sh --remove
+scripts/install.sh "$root/www"
+poll
+[[ $(<"$site/index.html") == fourth && $(<"$lib/live") == "$sha" ]]
+scripts/install.sh --back
+[[ $(<"$site/index.html") == by-hand ]]
+
+# Also after a rollback, a new install puts main online again.
+scripts/install.sh --remove
+scripts/install.sh "$root/www"
+poll
+[[ $(<"$site/index.html") == fourth ]]
+scripts/install.sh --remove
+[[ ! -e $cron && $(<"$site/index.html") == fourth ]]
 echo 'Hosting lifecycle passed'
