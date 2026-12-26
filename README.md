@@ -54,3 +54,15 @@ Send all work PRs to `dev`, the default branch, for human testing. `main` is liv
 - `build.cmd test` checks native audio analysis and sequencing.
 - `build.cmd render` renders test frames offscreen.
 - `build.cmd preview` uses FFmpeg to generate a 16-second video in `build/Preview.mp4` and checks the response to the synthesized score.
+
+## Licence
+
+Luma is released under the [MIT License](LICENSE), © 2026 Mat Tivey. This includes the demo track, `web/demo.mp3`, which is the score synthesized by `tests/preview.cpp`.
+
+The MIT licence does **not** cover the dancer outlines and movement data traced from the three Pexels clips credited under [Dance footage](#dance-footage). They stay under the [Pexels licence](https://www.pexels.com/license/). These are the files:
+
+- `web/pose.js`
+- `web/window.js`
+- `web/steps.js`
+
+`Luma.html` and `Luma.exe` contain copies of this data, which stay under the Pexels licence too.

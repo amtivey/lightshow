@@ -389,6 +389,7 @@ void Controls::draw(ID2D1RenderTarget* target, const Show& show, const AudioStat
         stroke(x+403,top+23,x+415,top+35,white,1.6f);
         stroke(x+403,top+35,x+415,top+23,white,1.6f);
         label(L"Created by Mat Tivey",x+22,top+57,340,1,accent);
+        label(L"© 2026 Mat Tivey · MIT License",x+190,top+57,232,2,muted,DWRITE_TEXT_ALIGNMENT_TRAILING);
         stroke(x+22,top+83,x+422,top+83,white,1,.15f);
         label(L"Photosensitivity warning",x+22,top+101,364,1);
         warningText(x+22,top+115);
