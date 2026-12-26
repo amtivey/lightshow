@@ -114,17 +114,36 @@ static int run() {
     assert(ui.at(57,335).action == Action::pause);
     assert(ui.at(450,335).action == Action::fullscreen);
     assert(ui.at(65,34).action == Action::about);
+    // The app scales the controls to fit, so this is the smallest layout.
+    gfx.resize(510,574);
     ui.menu = Action::about;
     gfx.render(show);
     ui.draw(gfx.overlay(),show,{},false,false,1);
     for (int i=0;i<3;i++) {
-        auto hit=ui.at(210,189+64.f*i);
+        auto hit=ui.at(210,305+64.f*i);
         assert(hit.action==Action::footage && hit.index==i);
     }
-    assert(ui.at(442,63).action==Action::about);
+    assert(ui.at(442,96).action==Action::about);
     gfx.save(L"build\\about-native.png");
+    ui.menu = Action::none;
+    ui.warning = true;
+    gfx.render(show);
+    ui.draw(gfx.overlay(),show,{},false,false,1);
+    assert(ui.at(130,342).action == Action::accept);
+    assert(ui.at(484,26).action == Action::close);
+    assert(ui.at(57,509).action == Action::none);
+    assert(ui.at(65,34).action == Action::none);
+    gfx.readPixels([](BYTE* pixels, UINT pitch, UINT w, UINT h) {
+        for (UINT y=h-60; y<h; ++y) for (UINT x=0; x<w; ++x) {
+            const BYTE* bgra = pixels+y*pitch+x*4;
+            assert(bgra[0]==0x14 && bgra[1]==0x0b && bgra[2]==0x0b);
+        }
+    });
+    gfx.save(L"build\\warning.png");
+    puts("The warning hides the visuals and controls");
+    ui.warning = false;
     ui.draw(gfx.overlay(),show,{},true,false,0);
-    assert(ui.at(57,335).action == Action::none);
+    assert(ui.at(57,509).action == Action::none);
     puts("Compact viewport, device scrolling and hidden controls passed");
     return 0;
 }

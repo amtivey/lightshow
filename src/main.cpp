@@ -8,6 +8,17 @@ namespace luma {
 using enum Action;
 using Clock = std::chrono::steady_clock;
 
+// Saved per user. If this fails, the warning appears again on the next start.
+constexpr wchar_t settingsKey[] = L"Software\\Luma", acceptedValue[] = L"WarningAccepted";
+bool warningAccepted() {
+    DWORD value = 0, size = sizeof(value);
+    return RegGetValueW(HKEY_CURRENT_USER,settingsKey,acceptedValue,RRF_RT_REG_DWORD,nullptr,&value,&size) == ERROR_SUCCESS && value;
+}
+void saveWarningAccepted() {
+    DWORD value = 1;
+    RegSetKeyValueW(HKEY_CURRENT_USER,settingsKey,acceptedValue,REG_DWORD,&value,sizeof(value));
+}
+
 class App {
     HWND window{};
     std::unique_ptr<Graphics> graphics;
@@ -15,6 +26,7 @@ class App {
     Controls ui;
     Show show;
     Hit drag{};
+    Action pressed = none;
     Clock::time_point last = Clock::now();
     WINDOWPLACEMENT original{sizeof(WINDOWPLACEMENT)};
     bool full = false, hidden = false;
@@ -56,16 +68,18 @@ class App {
         float dt = std::min(.08f,std::chrono::duration<float>(now-last).count());
         last = now;
         auto state = audio.read();
-        show.advance(state.signal,dt);
-        silence = state.signal.energy > .01f ? 0.f : silence + dt;
+        if (!ui.warning) {
+            show.advance(state.signal,dt);
+            silence = state.signal.energy > .01f ? 0.f : silence + dt;
+        }
         ui.scale = std::min({GetDpiForWindow(window)/96.f,r.right/510.f,r.bottom/574.f});
         ui.idle += dt;
-        bool passive = ui.idle > 3 && !show.paused && ui.menu == none && drag.action == none;
+        bool passive = ui.idle > 3 && !ui.warning && !show.paused && ui.menu == none && drag.action == none;
         bool vanish = hidden || (passive && (full || (state.status == Status::listening && silence < 2)));
         float before = alpha;
         alpha = std::clamp(alpha + (vanish ? -3.f : 8.f)*dt, 0.f, 1.f);
         if (before != alpha && (alpha == 0 || before == 0)) cursor();
-        graphics->render(show);
+        if (!ui.warning) graphics->render(show);
         ui.draw(graphics->overlay(),show,state,full,IsZoomed(window) != FALSE,alpha);
         graphics->present(interval);
     }
@@ -158,6 +172,7 @@ class App {
                 show.mirror.select(index ? show.mirror.mode + index : 0, show.paused);
                 ui.menu = prior;
                 break;
+            case accept: ui.warning = false; saveWarningAccepted(); break;
             case fullscreen: fullscreenMode(); break;
             case minimize: ShowWindow(window,SW_MINIMIZE); break;
             case maximize: ShowWindow(window,IsZoomed(window) ? SW_RESTORE : SW_MAXIMIZE); break;
@@ -168,6 +183,10 @@ class App {
         }
     }
     void key(WPARAM code) {
+        if (ui.warning) {
+            if (code == VK_RETURN) activate(accept);
+            return;
+        }
         switch (code) {
             case VK_SPACE: activate(pause); break;
             case 'F': case VK_F11: activate(fullscreen); break;
@@ -242,13 +261,15 @@ class App {
                     drag = hit;
                     sliderMove();
                 }
+                pressed = hit.action;
                 activate(hit.action, hit.index);
                 return 0;
             }
             case WM_LBUTTONDBLCLK: {
                 pointer(lp);
                 auto hit = ui.at(ui.mx,ui.my);
-                if (hit.action == none && ui.menu == none) activate(fullscreen);
+                // A double-click on Continue must not also go full screen.
+                if (hit.action == none && ui.menu == none && !ui.warning && pressed != accept) activate(fullscreen);
                 else activate(hit.action,hit.index);
                 return 0;
             }
@@ -314,6 +335,7 @@ public:
         DwmSetWindowAttribute(window,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
         refreshInterval();
         audio.select();
+        ui.warning = !warningAccepted();
         frame();
         ShowWindow(window,SW_SHOW);
         while (true) {
