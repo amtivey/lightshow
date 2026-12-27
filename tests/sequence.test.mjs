@@ -672,7 +672,7 @@ const sliderMarkup=()=>[...source('index.html')
   .matchAll(/type="range" id="(?<id>\w+)" min="0" max="(?<max>\d+)" value="(?<value>\d+)"/g)].map(match=>match.groups);
 
 // Runs the real app against a stub page. Without navigator.gpu it takes the Canvas 2D path.
-async function startApp({saved={},hash='',storage}={}) {
+async function startApp({saved={},hash='',storage,build,session={},fetch}={}) {
   const elements=new Map(), listeners={}, frames=[], played=[];
   const listen=(type,fn)=>(listeners[type]??=[]).push(fn);
   const element=()=>({
@@ -685,13 +685,23 @@ async function startApp({saved={},hash='',storage}={}) {
   const $=selector=>elements.get(selector) || elements.set(selector,element()).get(selector);
   const sliders=sliderMarkup().map(({id,max,value})=>
     Object.assign($('#'+id),{id,max,value,previousElementSibling:{}}));
-  const location={hash,href:'http://localhost/'+hash};
+  if(build) {
+    $('meta[name="app-build"]').content=build;
+    $('meta[name="app-version"]').content='1.0.0';
+  }
+  // As in the markup, which the stub elements don't read.
+  $('#version').textContent='Development build';
+  $('#update').hidden=$('#newer').hidden=true;
+  const timers=[], reloads=[];
+  const location={hash,href:'http://localhost/'+hash,reload:()=>reloads.push(1)};
   const page={
     document:{querySelector:$,querySelectorAll:selector=>selector==='input[type=range]' ? sliders : [],
       createElement:element,addEventListener:listen,body:element()},
     window:{addEventListener:listen},navigator:{},console:{warn(){}},location,
     history:{replaceState(){location.hash='';}},setTimeout(){},clearTimeout(){},
     requestAnimationFrame:fn=>frames.push(fn),
+    setInterval:(fn,ms)=>timers.push([fn,ms]),fetch,AbortSignal,
+    sessionStorage:storage || {getItem:key=>session[key] ?? null,setItem(key,value){session[key]=value;}},
     localStorage:storage || {getItem:key=>saved[key] ?? null,setItem(key,value){saved[key]=value;},
       removeItem(key){delete saved[key];}}
   };
@@ -701,7 +711,7 @@ async function startApp({saved={},hash='',storage}={}) {
   sound.play=async file=>{played.push(file);};
   const settle=()=>new Promise(resolve=>setImmediate(resolve));
   await settle();
-  return {...app,$,show,frames,played,saved,settle,
+  return {...app,$,show,frames,played,saved,settle,session,timers,reloads,document:page.document,
     fire(type,event={}) {
       for(const fn of listeners[type]) fn({preventDefault(){},target:{matches:()=>false,closest:()=>null},...event});
     }};
@@ -896,4 +906,155 @@ test('With blocked or full storage the settings still work until the page closes
     app.$('#reset').onclick();
     assert.equal(app.show.scene,0);
   }
+});
+
+// Serves version.json to a page with build aaa1111. Set build or reply to change the answer.
+function publish(build) {
+  const site={build,requests:[]};
+  site.reply=async()=>({ok:true,json:async()=>({version:'1.1.0',build:site.build,builtAt:'2026-12-27T12:00:00Z'})});
+  site.fetch=(...request)=>{site.requests.push(request);return site.reply();};
+  site.open=async options=>{
+    const app=await startApp({saved:{'luma-warning-accepted':'yes'},build:'aaa1111',fetch:site.fetch,...options});
+    app.offer=()=>[!app.$('#update').hidden,!app.$('#newer').hidden];
+    app.check=async()=>{app.fire('visibilitychange');await app.settle();};
+    return app;
+  };
+  return site;
+}
+
+test('About shows the version, and an unstamped page never checks for another',async()=>{
+  const site=publish('bbb2222');
+  assert.equal((await site.open()).$('#version').textContent,'Version 1.0.0 (aaa1111)');
+  site.requests.length=0;
+  for(const build of [undefined,'dev']) {
+    const app=await site.open({build});
+    assert.equal(app.$('#version').textContent,'Development build');
+    assert.equal(app.timers.length+site.requests.length,0);
+    assert.deepEqual(app.offer(),[false,false]);
+  }
+});
+
+test('Only a different build is offered, and the page never reloads by itself',async()=>{
+  const site=publish('aaa1111'); // Its version number differs, but only the build counts.
+  const app=await site.open();
+  assert.deepEqual(app.offer(),[false,false]);
+  site.build='bbb2222';
+  await app.check();
+  assert.deepEqual(app.offer(),[true,true]);
+  assert.equal(app.$('#newer span').textContent,'Version 1.1.0 (bbb2222) is available');
+  site.build='aaa1111';
+  await app.check();
+  assert.deepEqual(app.offer(),[false,false]);
+  assert.equal(app.reloads.length,0);
+});
+
+test('The page checks after the warning, on return and every 15 minutes, one request at a time',async()=>{
+  const site=publish('aaa1111');
+  const app=await site.open({saved:{}});
+  assert.equal(site.requests.length,0);
+  app.$('#accept').onclick();
+  await app.settle();
+  assert.equal(site.requests.length,1);
+  assert.equal(site.requests[0][0],'version.json');
+  assert.equal(site.requests[0][1].cache,'no-store');
+  const [[tick,ms]]=app.timers;
+  assert.equal(ms,15*60*1000);
+  app.document.hidden=true;
+  tick();
+  await app.check();
+  assert.equal(site.requests.length,1);
+  app.document.hidden=false;
+  app.fire('visibilitychange');
+  tick();
+  assert.equal(site.requests.length,2);
+  await app.settle();
+  tick();
+  assert.equal(site.requests.length,3);
+});
+
+test('Menus hide the offer without dismissing it, even when it arrives behind a panel',async()=>{
+  const site=publish('aaa1111');
+  const app=await site.open();
+  app.fire('keydown',{key:'d'});
+  site.build='bbb2222';
+  await app.check();
+  assert.deepEqual(app.offer(),[false,true]);
+  app.fire('keydown',{key:'Escape'});
+  assert.deepEqual(app.offer(),[true,true]);
+  app.fire('keydown',{key:'s'});
+  assert.deepEqual(app.offer(),[false,true]);
+  app.fire('keydown',{key:'Escape'});
+  assert.deepEqual(app.offer(),[true,true]);
+});
+
+test('Later hides the offer for that build only, and About keeps it',async()=>{
+  const site=publish('bbb2222');
+  const app=await site.open();
+  app.$('#later').onclick();
+  assert.deepEqual(app.offer(),[false,true]);
+  await app.check();
+  assert.deepEqual(app.offer(),[false,true]);
+  assert.deepEqual((await site.open({session:app.session})).offer(),[false,true]);
+  assert.deepEqual((await site.open()).offer(),[true,true]);
+  site.build='ccc3333';
+  await app.check();
+  assert.deepEqual(app.offer(),[true,true]);
+  app.$('#later').onclick();
+  site.build='bbb2222';
+  await app.check();
+  assert.deepEqual(app.offer(),[false,true]);
+  assert.equal(app.reloads.length,0);
+});
+
+test('Refresh reloads once and does not ask again if the old page comes back',async()=>{
+  for(const button of ['#refresh','#refreshAbout']) {
+    const site=publish('bbb2222');
+    const app=await site.open();
+    app.$(button).onclick();
+    assert.equal(app.reloads.length,1);
+    const {session}=app;
+    assert.deepEqual((await site.open({session})).offer(),[false,true]);
+    // The new page can be offered another build, and after that this one again.
+    assert.deepEqual((await site.open({session,build:'bbb2222'})).offer(),[false,false]);
+    site.build='ccc3333';
+    const next=await site.open({session,build:'bbb2222'});
+    assert.deepEqual(next.offer(),[true,true]);
+    next.$('#refresh').onclick();
+    site.build='bbb2222';
+    assert.deepEqual((await site.open({session,build:'ccc3333'})).offer(),[true,true]);
+  }
+});
+
+test('Failed and damaged version checks show nothing, and the next check still works',async()=>{
+  const json=value=>async()=>({ok:true,json:async()=>value});
+  const site=publish('bbb2222');
+  const {reply}=site;
+  for(const bad of [async()=>{throw TypeError('Failed to fetch');},()=>{throw Error('Blocked');},
+    async()=>({ok:false,json:async()=>({version:'1.1.0',build:'bbb2222'})}),
+    async()=>({ok:true,json:async()=>JSON.parse('<!doctype html>')}),
+    ...[null,7,[],{},{version:'1.1.0'},{build:'bbb2222'}].map(json),
+    ...[7,'','   ','abc def','abc\t','dev'].map(build=>json({version:'0.9.0',build})),
+    ...[7,'',' \t '].map(version=>json({version,build:'ccc3333'}))]) {
+    site.reply=bad;
+    const app=await site.open();
+    assert.deepEqual(app.offer(),[false,false]);
+    assert.equal(app.frames.length,1);
+    site.reply=reply;
+    await app.check();
+    assert.deepEqual(app.offer(),[true,true]);
+    site.reply=bad; // A failure doesn't take back or replace a known update.
+    await app.check();
+    assert.deepEqual(app.offer(),[true,true]);
+    assert.equal(app.$('#newer span').textContent,'Version 1.1.0 (bbb2222) is available');
+  }
+});
+
+test('With blocked storage the offer and Later still work until the page closes',async()=>{
+  const fail=()=>{throw Error('Access denied');};
+  const app=await publish('bbb2222').open({storage:{getItem:fail,setItem:fail}});
+  app.$('#accept').onclick();
+  await app.settle();
+  assert.deepEqual(app.offer(),[true,true]);
+  app.$('#later').onclick();
+  assert.deepEqual(app.offer(),[false,true]);
 });

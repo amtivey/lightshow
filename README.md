@@ -20,6 +20,8 @@ Press **S** for settings, **F** for fullscreen and **A** to toggle automatic sce
 
 The web app remembers your adjustments, scene, palette and shuffle choices in this browser. **Adjustments → Reset** clears them and restores the defaults. Sound sources and playback are never saved. If the browser blocks storage, the app starts with the defaults every time.
 
+About shows the version and build of the web app, or **Development build** for an unstamped copy. When another build is published, an open page offers a refresh. It checks at the start, when you return to the tab and every 15 minutes, and never reloads by itself. **Later** hides the offer for that build until you close the tab. About keeps it.
+
 Luma starts in **Auto** with **Dancers** at 50%. Press **V** or use **Adjustments → Dance mode** to cycle through Solo (bright wash and echo), Mirrors, Pop (palette tiles), Trio (backlight), Haze (fog), Off and Auto. Clicking the mode name turns the dancers off.
 
 Solo, Trio and Haze fade between colours in the active palette on audible beats. Solo’s echo follows the wash. In silence the fade finishes and the colour holds.
@@ -54,7 +56,7 @@ Send all work PRs to `dev`, the default branch, for human testing. `main` is liv
 
 ## Check a change
 
-- `node --test tests/sequence.test.mjs` checks the web timing, dynamics, shuffle logic and saved settings.
+- `node --test tests/sequence.test.mjs` checks the web timing, dynamics, shuffle logic, saved settings and the refresh offer.
 - `bash tests/dev-page.sh` checks the job that puts `dev` online for testing. See [hosting](docs/hosting.md).
 - `build.cmd test` checks native audio analysis and sequencing.
 - `build.cmd render` renders test frames offscreen.

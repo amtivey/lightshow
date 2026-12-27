@@ -89,7 +89,8 @@
 <dialog id="about" aria-labelledby="about-title">
   <form method="dialog"><button aria-label="Close About" autofocus><svg><path d="M6 6l12 12M6 18L18 6"/></svg></button></form>
   <h1 id="about-title">About Luma</h1>
-  <p class="byline">Created by <strong>Mat Tivey</strong><small>© 2026 Mat Tivey · <a href="https://github.com/amtivey/lightshow/blob/HEAD/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a></small></p>
+  <p class="byline">Created by <strong>Mat Tivey</strong><small>© 2026 Mat Tivey · <a href="https://github.com/amtivey/lightshow/blob/HEAD/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a></small><small id="version">Development build</small></p>
+  <div role="status"><p class="update" id="newer" hidden><span></span><button id="refreshAbout">Refresh</button></p></div>
   <p>Luma turns music into light, colour and movement, inspired by the 1990s demoscene and rave culture.</p>
   <h2>Photosensitivity warning</h2>
   <p>Luma shows flashing lights and patterns that may trigger seizures in people with photosensitive epilepsy. If you feel unwell, stop and seek medical advice.</p>
@@ -116,7 +117,12 @@
   <p id="warning-text">Luma shows flashing lights and patterns that may trigger seizures in people with photosensitive epilepsy. If you feel unwell, stop and seek medical advice.</p>
   <button id="accept">Continue</button>
 </dialog>
-<div id="notice" role="status" hidden></div>
+<div id="messages">
+  <div role="status">
+    <div class="update" id="update" hidden><span>A new version of Luma is available</span><button id="refresh">Refresh</button><button id="later">Later</button></div>
+  </div>
+  <div id="notice" role="status" hidden></div>
+</div>
 <audio id="music" preload="none" loop src="demo.mp3"></audio>
 <script src="dance.js"></script>
 <script src="pose.js"></script>
@@ -129,6 +135,7 @@
 <script src="audio.js"></script>
 <script src="fallback.js"></script>
 <script src="settings.js"></script>
+<script src="updates.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
