@@ -8,6 +8,7 @@ struct Frame {
     psychedelia: f32, oldMirror: f32, newMirror: f32, blend: f32,
     intensity: f32, burst: f32, dropAge: f32, dancers: f32,
     danceOpacity: f32, danceBlur: f32, tileScale: f32, ripple: f32,
+    danceLight: vec3f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 const tau = 6.28318530718;
@@ -461,14 +462,14 @@ fn dancersAt(origin: vec2f, light: vec3f, mirror: f32) -> vec3f {
         base = vec3f(1,1,1)*spotlight*(1.7+frame.intensity+min(gray,2.)*.28)*exp(-reflection*17);
     }
     if (frame.dancers == 4) {
-        var red = .32+.65*exp(-dot(q,q)*3)+.22*sin(q.x*5+q.y*7+frame.t);
-        base = (base*.16+vec3f(1,.001,.076)*red)*(.55+.65*frame.intensity);
+        let backlight = .5+.65*exp(-dot(q,q)*3)+.22*sin(q.x*5+q.y*7+frame.t);
+        base = (base*.16+frame.danceLight*backlight)*(.55+.65*frame.intensity);
     }
     if (frame.dancers == 6) {
         var cloud = q*5+vec2f(.17*frame.t,.31*frame.t);
         var noise = mist(cloud)+.54*mist(cloud*2.2)+.29*mist(cloud*5)+.16*mist(cloud*11);
-        var fog = exp(-dot(q,q)*11)*noise*noise*(.48+frame.intensity+.27*frame.kick);
-        base = vec3f(.001,.53,1.24)*fog+vec3f(.1,.13,.16)*fog*fog+base*.043;
+        let fog = exp(-dot(q,q)*8)*(.38+noise*noise*(.48+frame.intensity+.27*frame.kick));
+        base = frame.danceLight*fog+frame.colors[4].rgb*.16*fog*fog+base*.043;
     }
     if (frame.dancers==3) { local=(clamp(local,vec2f(.009),vec2f(.991))+tileOffset)*tileSize; }
     var mask = textureSampleLevel(figure,linearClamp,local,0.0).rgb;
@@ -483,9 +484,9 @@ fn dancersAt(origin: vec2f, light: vec3f, mirror: f32) -> vec3f {
     }
     var ink = vec3f(.023,.019,.022);
     if (frame.dancers == 1) {
-        var wash = mix(vec3f(.96,1,.82),vec3f(.81,1,.044),saturate(uv.y*.68+uv.x*.43));
+        let wash = mix(frame.colors[4].rgb,frame.danceLight,saturate(uv.y*.68+uv.x*.43));
         base = base*.26 + wash*(.89+frame.intensity*.42);
-        base = mix(base,vec3f(.91,1.06,.035),mask.y);
+        base = mix(base,frame.danceLight*.36,mask.y);
     } else if (frame.dancers == 3) {
         ink = tint*(.49+.91*frame.intensity);
     } else {

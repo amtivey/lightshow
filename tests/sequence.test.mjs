@@ -311,6 +311,60 @@ test('Solo, Pop and Haze shuffle the cast without repeating or switching mid-phr
   assert.notEqual(show.cast.solo,previous);
 });
 
+test('Dancer light fades on audible beats, ignores retriggers and holds in silence',()=>{
+  const show=new Sequence(16,colors);
+  show.cycle=false;
+  const hit=[.1,0,0,0,0,0], quiet=[0,0,0,0,0,0];
+  const light=()=>Array.from(show.danceLight);
+  const stop=i=>Array.from(colors[0][i]);
+  show.advance(1,true,quiet);
+  show.advance(1,false,hit);
+  assert.deepEqual(light(),stop(2));
+  show.advance(.01,true,hit);
+  assert.deepEqual(light(),stop(2));
+  show.advance(.4,true,hit);
+  assert.deepEqual(light(),stop(2).map((v,i)=>(v+stop(3)[i])/2));
+  show.advance(.4,false);
+  assert.deepEqual(light(),stop(3));
+  show.advance(5,false,quiet);
+  assert.deepEqual(light(),stop(3));
+  show.advance(.1,true,hit);
+  show.advance(.8,false);
+  assert.deepEqual(light(),stop(4));
+});
+
+test('A palette change during a beat fade moves both endpoints',()=>{
+  const show=new Sequence(16,colors);
+  show.advance(.01,true,[.1,0,0,0,0,0]);
+  show.changePalette(5,.8);
+  show.advance(.4,false);
+  for(let i=0;i<3;i++) {
+    assert.equal(show.danceLight[i],(show.colors[2][i]+show.colors[3][i])/2);
+  }
+  show.advance(.4,false);
+  assert.deepEqual(show.danceLight,colors[5][3]);
+});
+
+test('Solo, Trio and Haze washes follow palette changes even while paused',()=>{
+  const draw=runInNewContext(source('dance.js')+'\ndrawDancers');
+  const show=new Sequence(16,colors);
+  show.paused=true;
+  show.mirror={current:0};
+  const gradient=()=>({stops:[],addColorStop(t,color){this.stops.push(color);}});
+  const ctx={save(){},restore(){},translate(){},beginPath(){},rect(){},clip(){},fillRect(){},drawImage(){},
+    createLinearGradient:gradient,createRadialGradient:gradient};
+  for(const mode of [1,4,6]) {
+    show.dancers=mode;
+    const washes=new Set();
+    for(let i=0;i<colors.length;i++) {
+      show.changePalette(i,1);
+      draw(ctx,{},show,960,540);
+      washes.add(ctx.fillStyle.stops.join());
+    }
+    assert.equal(washes.size,colors.length);
+  }
+});
+
 test('Pop doubles both grid dimensions on beats and returns to the base grid',()=>{
   const draw=runInNewContext(source('dance.js')+'\ndrawDancers');
   const show=new Sequence(16,colors);

@@ -365,6 +365,18 @@ class Sequence {
   director = new DanceDirector();
   danceFX = new DanceEffects();
   cast = new DanceCast();
+  // Cycle the three brighter stops behind the dark silhouettes. Read both
+  // endpoints from the live palette so its own fade can run independently.
+  lightFrom=2;
+  lightTo=2;
+  lightProgress=1;
+  lightMix=[0,0,0];
+  get danceLight() {
+    const u=this.lightProgress, t=u*u*(3-2*u);
+    const from=this.colors[this.lightFrom], to=this.colors[this.lightTo];
+    for(let i=0;i<3;i++) this.lightMix[i]=from[i]*(1-t)+to[i]*t;
+    return this.lightMix;
+  }
   get danceMode() { return this.dancers===7 ? this.director.mode : this.dancers; }
   get danceOpacity() { return this.dancers && this.dancerShare>0 ? this.director.opacity : 0; }
   danceBeat = 0;
@@ -432,6 +444,12 @@ class Sequence {
     if (this.colorProgress<1) this.fadeColors(dt);
     if (this.progress<1) this.fade(dt);
     this.rhythm.advance(dt,this.period,beat,levels ? 2.2*Math.hypot(...levels) : 0,this.dynamics.reference);
+    this.lightProgress=Math.min(1,this.lightProgress+dt/.8);
+    if(beat && this.rhythm.quiet===0 && this.lightProgress===1) {
+      this.lightFrom=this.lightTo;
+      this.lightTo=this.lightTo===4 ? 2 : this.lightTo+1;
+      this.lightProgress=0;
+    }
     const danceDrop=this.director.advance(dt,this.period,this.dynamics,this.rhythm.active,this.dancerShare,this.dancers);
     if (this.motion>0) this.cast.advance(this.danceMode,dt/this.period,beat,danceDrop);
     else this.cast.enter(this.danceMode);
