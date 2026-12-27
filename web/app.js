@@ -31,7 +31,8 @@ function wake() {
   document.body.classList.remove('clean');
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
-    if (!menu && !show.paused && (document.fullscreenElement || sound.mode !== 'idle'))
+    if (!menu && !show.paused && !$('#update:focus-within') &&
+        (document.fullscreenElement || sound.mode !== 'idle'))
       document.body.classList.add('clean');
   },3200);
 }
@@ -39,6 +40,7 @@ function openMenu(name='') {
   menu = menu === name ? '' : name;
   for (const panel of all('.panel')) panel.hidden = panel.id !== menu;
   for (const b of all('[data-menu]')) b.setAttribute('aria-expanded',b.dataset.menu === menu);
+  syncOffer();
   wake();
 }
 for (const b of all('[data-menu]')) b.onclick = () => openMenu(b.dataset.menu);
@@ -100,12 +102,15 @@ window.addEventListener('hashchange',()=>{
 });
 
 const meta = name => $('meta[name="'+name+'"]')?.content;
+function syncOffer() {
+  $('#update').hidden = !!menu || !updates.offered;
+}
 const updates = new Updates(meta('app-version') && meta('app-build'),() => {
   const {latest,offered} = updates;
   $('#newer').hidden = !latest;
   if (latest) $('#newer span').textContent = 'Version '+latest.version+' ('+latest.build+') is available';
-  $('#update').hidden = !offered;
-  if (offered) wake();
+  if (offered || $('#update:focus-within')) wake();
+  syncOffer();
 });
 $('#refresh').onclick = $('#refreshAbout').onclick = () => {
   updates.answer();
@@ -329,6 +334,7 @@ document.addEventListener('keydown',e => {
   const key = e.key.toLowerCase();
   if (key === 'h') {
     clearTimeout(idleTimer);
+    if (e.target.closest('#update')) e.target.blur();
     if (menu) openMenu();
     document.body.classList.toggle('clean');
     return;

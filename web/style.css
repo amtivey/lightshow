@@ -112,6 +112,7 @@ input[type=range]{width:100%;margin:8px 0 0;height:12px}
 #refresh,#refreshAbout{background:#e3dcff;color:#17132d}
 #refresh:hover,#refreshAbout:hover{background:white}
 #update{padding:9px 10px 9px 18px;transition:opacity .32s}
+#update:focus-within{transition:none}
 .clean #update{opacity:0;pointer-events:none}
 @media(max-width:570px){
   header{left:15px;right:15px;top:max(16px,env(safe-area-inset-top))}

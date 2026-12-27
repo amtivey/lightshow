@@ -19,7 +19,8 @@ class Updates {
     try {
       const response = await fetch('version.json',{cache:'no-store',signal:AbortSignal.timeout(30000)});
       const {version,build} = await response.json();
-      if (response.ok && [version,build].every(text => text && typeof text==='string')) {
+      if (response.ok && typeof version==='string' && version.trim() &&
+          typeof build==='string' && /^\S+$/.test(build) && build!=='dev') {
         const known = this.latest?.build;
         this.latest = build===this.build ? null : {version,build};
         if (this.latest?.build!==known) this.changed();

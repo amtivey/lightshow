@@ -972,6 +972,21 @@ test('The page checks after the warning, on return and every 15 minutes, one req
   assert.equal(site.requests.length,3);
 });
 
+test('Menus hide the offer without dismissing it, even when it arrives behind a panel',async()=>{
+  const site=publish('aaa1111');
+  const app=await site.open();
+  app.fire('keydown',{key:'d'});
+  site.build='bbb2222';
+  await app.check();
+  assert.deepEqual(app.offer(),[false,true]);
+  app.fire('keydown',{key:'Escape'});
+  assert.deepEqual(app.offer(),[true,true]);
+  app.fire('keydown',{key:'s'});
+  assert.deepEqual(app.offer(),[false,true]);
+  app.fire('keydown',{key:'Escape'});
+  assert.deepEqual(app.offer(),[true,true]);
+});
+
 test('Later hides the offer for that build only, and About keeps it',async()=>{
   const site=publish('bbb2222');
   const app=await site.open();
@@ -1017,7 +1032,9 @@ test('Failed and damaged version checks show nothing, and the next check still w
   for(const bad of [async()=>{throw TypeError('Failed to fetch');},()=>{throw Error('Blocked');},
     async()=>({ok:false,json:async()=>({version:'1.1.0',build:'bbb2222'})}),
     async()=>({ok:true,json:async()=>JSON.parse('<!doctype html>')}),
-    ...[null,7,[],{},{version:'1.1.0'},{build:'bbb2222'},{version:'1.1.0',build:7},{version:'1.1.0',build:''}].map(json)]) {
+    ...[null,7,[],{},{version:'1.1.0'},{build:'bbb2222'}].map(json),
+    ...[7,'','   ','abc def','abc\t','dev'].map(build=>json({version:'0.9.0',build})),
+    ...[7,'',' \t '].map(version=>json({version,build:'ccc3333'}))]) {
     site.reply=bad;
     const app=await site.open();
     assert.deepEqual(app.offer(),[false,false]);
@@ -1025,9 +1042,10 @@ test('Failed and damaged version checks show nothing, and the next check still w
     site.reply=reply;
     await app.check();
     assert.deepEqual(app.offer(),[true,true]);
-    site.reply=bad; // A failure doesn't take back a known update.
+    site.reply=bad; // A failure doesn't take back or replace a known update.
     await app.check();
     assert.deepEqual(app.offer(),[true,true]);
+    assert.equal(app.$('#newer span').textContent,'Version 1.1.0 (bbb2222) is available');
   }
 });
 
