@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex">
-<title>Test c9464c6 · Luma · Audio visualizer</title>
+<title>Test 7d78490 · Luma · Audio visualizer</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#080912">
 <link rel="icon" href="data:,">
@@ -588,24 +588,13 @@ fn dancersAt(origin: vec2f, light: vec3f, mirror: f32) -> vec3f {
     }
     var q = (uv-.5)*vec2f(ratio,1);
     var scale = min(1.,ratio/.80);
-    if (frame.dancers == 4 || frame.dancers == 5) { scale = min(1.,ratio/1.78); }
-    if (frame.dancers == 5) { scale *= .78; }
+    if (frame.dancers == 4) { scale = min(1.,ratio/1.78); }
     var local = q*vec2f(.5625,1)/scale+.5;
-    var floorY = 514./540.;
-    var reflection = max(0.,local.y-floorY);
-    if (frame.dancers == 5) {
-        local.y -= 2*reflection;
-        var dx = abs(local.x-.5);
-        var beam = vec2f(min(dx,abs(dx-.3))*10,(local.y-.69)*2);
-        var spotlight = exp(-dot(beam,beam)*1.6);
-        var gray = dot(base,vec3f(.3,.6,.1));
-        base = vec3f(1,1,1)*spotlight*(1.7+frame.intensity+min(gray,2.)*.28)*exp(-reflection*17);
-    }
     if (frame.dancers == 4) {
         let backlight = .5+.65*exp(-dot(q,q)*3)+.22*sin(q.x*5+q.y*7+frame.t);
         base = (base*.16+frame.danceLight*backlight)*(.55+.65*frame.intensity);
     }
-    if (frame.dancers == 6) {
+    if (frame.dancers == 5) {
         var cloud = q*5+vec2f(.17*frame.t,.31*frame.t);
         var noise = mist(cloud)+.54*mist(cloud*2.2)+.29*mist(cloud*5)+.16*mist(cloud*11);
         let fog = exp(-dot(q,q)*8)*(.38+noise*noise*(.48+frame.intensity+.27*frame.kick));
@@ -632,10 +621,9 @@ fn dancersAt(origin: vec2f, light: vec3f, mirror: f32) -> vec3f {
     } else {
         ink *= .11;
     }
-    var trailColor = vec3f(.065,.57,.91)+tint*.65;
-    if (frame.dancers == 5) { trailColor = vec3f(.27,.27,.27); }
+    let trailColor = vec3f(.065,.57,.91)+tint*.65;
     base = mix(base,trailColor,mask.z);
-    if (frame.dancers == 4 || frame.dancers == 5) { base += mask.y*(vec3f(1.5,1.24,.95)+tint*.6); }
+    if (frame.dancers == 4) { base += mask.y*(vec3f(1.5,1.24,.95)+tint*.6); }
     return mix(light,mix(base,ink,mask.x),frame.danceOpacity);
 }
 fn sampleLight(uv: vec2f, mirror: f32) -> vec3f {
@@ -790,7 +778,7 @@ fn trip(p: vec2f, mode: f32) -> vec3f {
 <dialog id="about" aria-labelledby="about-title">
   <form method="dialog"><button aria-label="Close About" autofocus><svg><path d="M6 6l12 12M6 18L18 6"/></svg></button></form>
   <h1 id="about-title">About Luma</h1>
-  <p><strong>Test version c9464c6</strong></p>
+  <p><strong>Test version 7d78490</strong></p>
   <p class="byline">Created by <strong>Mat Tivey</strong><small>© 2026 Mat Tivey · <a href="https://github.com/amtivey/lightshow/blob/HEAD/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a></small></p>
   <p>Luma turns music into light, colour and movement, inspired by the 1990s demoscene and rave culture.</p>
   <h2>Photosensitivity warning</h2>
@@ -918,7 +906,7 @@ function dancerMask(canvasOnly=false) {
           const id=cast.tileDancer(slot);
           draw(clips[id],x,y,zoom,lag,layer,alpha,id,slot);
         }
-      } else if (mode===4 || mode===5) {
+      } else if (mode===4) {
         for (let id=0;id<3;id++) {
           const lane=(id+cast.rotation)%3;
           const back=strength>0 ? 0 : Math.min(1,cast.crossing+(cast.crossing>0 ? lag : 0));
@@ -938,7 +926,7 @@ function dancerMask(canvasOnly=false) {
       }
     }
     // An inward wave crosses the cut. Only the light travels between lanes.
-    if ((mode===4 || mode===5) && strength>0) {
+    if (mode===4 && strength>0) {
       ctx.save();
       ctx.strokeStyle=canvasOnly ? '#79ecff' : '#00f';
       for(let i=0;i<3;i++) {
@@ -1009,13 +997,13 @@ function rippleSlot(x,y,cols,rows,direction) {
 }
 
 function drawDancers(ctx,mask,show,w,h) {
-  const pop=show.danceMode===3, mirror=show.danceMode===2, stage=show.danceMode===5;
+  const pop=show.danceMode===3, mirror=show.danceMode===2;
   const mode=show.mirror.current;
   const cols=pop ? Math.max(1,Math.min(8,Math.round(1.55*w/h)))*show.cast.tileScale :
     mirror && (mode===1 || mode===3) ? 2 : 1;
   const rows=pop ? 2*show.cast.tileScale : (mirror && mode===3) ? 2 : 1;
   const cw=w/cols, ch=h/rows;
-  const size=((show.danceMode===4 || show.danceMode===5) ? Math.min(ch,cw/1.78) : Math.min(ch,cw/.80))*(stage ? .78 : 1);
+  const size=Math.min(ch,cw/(show.danceMode===4 ? 1.78 : .80));
   const colors=show.colors.map(c=>'rgb('+c.map(x=>Math.round(255*Math.sqrt(x))).join(',')+')');
   ctx.save();
   ctx.globalCompositeOperation='source-over';
@@ -1042,7 +1030,7 @@ function drawDancers(ctx,mask,show,w,h) {
     ctx.clip();
     const i=x+3*y;
     if (pop && i%2) ctx.scale(-1,1);
-    if (show.danceMode===6) {
+    if (show.danceMode===5) {
       const light=show.danceLight;
       const fog=ctx.createRadialGradient(0,0,0,0,0,ch*.65);
       fog.addColorStop(0,danceColor(light));
@@ -1058,36 +1046,18 @@ function drawDancers(ctx,mask,show,w,h) {
         wash.addColorStop(0,show.danceMode===1 ? colors[4] : danceColor(light,.45));
         wash.addColorStop(1,danceColor(light));
       } else {
-        wash.addColorStop(0,pop ? colors[i%5] : stage ? '#000' : '#efeeda');
-        wash.addColorStop(1,pop ? colors[(i+2)%5] : stage ? '#000' : '#d5e628');
+        wash.addColorStop(0,pop ? colors[i%5] : '#efeeda');
+        wash.addColorStop(1,pop ? colors[(i+2)%5] : '#d5e628');
       }
       ctx.globalAlpha=show.danceOpacity*(mirror ? .18 : .72);
       ctx.fillStyle=wash;
       ctx.fillRect(-cw/2,-ch/2,cw,ch);
     }
     ctx.globalAlpha=show.danceOpacity;
-    if (stage) {
-      for (const pos of [-1,0,1]) {
-        ctx.save();
-        ctx.translate(pos*size*288/540,size*.14);
-        ctx.scale(.47,1);
-        const beam=ctx.createRadialGradient(0,0,0,0,0,size*.56);
-        beam.addColorStop(0,'white');
-        beam.addColorStop(1,'transparent');
-        ctx.fillStyle=beam;
-        ctx.fillRect(-size,-size,size*2,size*2);
-        ctx.restore();
-      }
-    }
     if(pop) {
       const slot=rippleSlot(x,y,cols,rows,show.cast.ripple);
       ctx.drawImage(mask,slot%3*320,Math.floor(slot/3)*270,320,270,-size*8/9,-size/2,size*16/9,size);
     } else ctx.drawImage(mask,-size*8/9,-size/2,size*16/9,size);
-    if (stage) {
-      ctx.globalAlpha=.35*show.danceOpacity;
-      ctx.scale(1,-1);
-      ctx.drawImage(mask,-size*8/9,-size*1.404,size*16/9,size);
-    }
     ctx.restore();
   }
   ctx.restore();
@@ -4151,9 +4121,10 @@ class DanceDirector {
   opacity=0;
   groove=0;
   peak=0;
+  last=0;
   pendingDrop=0;
 
-  advance(dt,period,d,active,dancerShare=0.5,selection=7) {
+  advance(dt,period,d,active,dancerShare=0.5,selection=6) {
     const beats=dt/period;
     this.pendingDrop=d.elapsed>0 && d.dropAge===0 ? 1.5 : Math.max(0,this.pendingDrop-dt);
     const drop=active && this.pendingDrop>0;
@@ -4171,10 +4142,14 @@ class DanceDirector {
     const restart=this.phase>=cycle || (drop && dancerShare>=.5);
     if(restart) this.phase=0;
     if(this.phase<duration) {
-      if(selection!==7) this.mode=selection;
-      else if(drop && this.mode!==3) this.mode=[4,3,4,5,4,2,4,5][this.peak++%8];
-      else if(!this.mode || (restart && !drop))
-        this.mode=(d.intensity<.48 ? [6,5,1,6,5,1] : [2,3,6,2,1,6])[this.groove++%6];
+      if(selection!==6) this.mode=selection;
+      else if(drop ? this.mode!==3 : !this.mode || restart) {
+        const modes=drop ? [4,3,4,2] : d.intensity<.48 ? [5,1] : [2,3,5,2,1,5];
+        // Skip the last pick so that no mode comes up twice in a row.
+        do this.mode=modes[(drop ? this.peak++ : this.groove++)%modes.length];
+        while(this.mode===this.last);
+        this.last=this.mode;
+      }
       this.opacity=Math.min(1,this.opacity+beats*(drop ? 5 : 1.5));
     } else {
       this.opacity=Math.max(0,this.opacity-beats*1.5);
@@ -4261,7 +4236,7 @@ class DanceCast {
     this.together=0;
     this.rotation=this.crossing=this.morph=0;
     this.soloBeats=0;
-    if (mode===1 || mode===3 || mode===6) this.shuffleSolo();
+    if (mode===1 || mode===3 || mode===5) this.shuffleSolo();
     this.morph=0;
   }
 
@@ -4281,13 +4256,13 @@ class DanceCast {
     this.enter(mode);
     this.morph=Math.max(0,this.morph-beats);
     this.crossing=Math.max(0,this.crossing-beats);
-    if (mode===1 || mode===3 || mode===6) {
+    if (mode===1 || mode===3 || mode===5) {
       if (!entered && beat && ++this.soloBeats===16) this.shuffleSolo();
       if(mode===3) {
         this.tileSync=drop ? 3 : Math.max(0,this.tileSync-beats);
         if(this.tileSync>0) this.morph=0;
       }
-    } else if (mode===4 || mode===5) {
+    } else if (mode===4) {
       const before=this.together;
       this.together=Math.max(0,before-beats);
       if (before>1 && this.together<=1) {
@@ -4325,7 +4300,7 @@ class Sequence {
   interval = 8;
   cycle = true;
   period = .5;
-  dancers = 7; // Auto
+  dancers = 6; // Auto
   dancerShare = .5;
   rhythm = new DanceRhythm();
   director = new DanceDirector();
@@ -4343,7 +4318,7 @@ class Sequence {
     for(let i=0;i<3;i++) this.lightMix[i]=from[i]*(1-t)+to[i]*t;
     return this.lightMix;
   }
-  get danceMode() { return this.dancers===7 ? this.director.mode : this.dancers; }
+  get danceMode() { return this.dancers===6 ? this.director.mode : this.dancers; }
   get danceOpacity() { return this.dancers && this.dancerShare>0 ? this.director.opacity : 0; }
   danceBeat = 0;
   danceRate = 2;
@@ -4861,7 +4836,7 @@ for (let i=4;i<scenes.length;i++) {
 }
 const paletteNames = Object.keys(palettes);
 const colorNames = ['Follow music','Shuffle',...paletteNames];
-const danceNames = ['Off','Solo','Mirrors','Pop','Trio','Stage','Haze','Auto'];
+const danceNames = ['Off','Solo','Mirrors','Pop','Trio','Haze','Auto'];
 const settings = new Settings({scene:scenes, palette:colorNames, dance:danceNames, mirror:Mirrors.names,
   shuffle:[true,false], beats:[8,16,32]});
 const show = Object.assign(new Sequence(scenes.length,Object.values(palettes)),{
@@ -5028,14 +5003,14 @@ function shuffle(enabled,interval=show.interval) {
 }
 for (const button of all('[data-beats]')) button.onclick = () => shuffle(true,+button.dataset.beats);
 $('#cycle').onchange = () => shuffle($('#cycle').checked);
-const danceOrder=[0,7,1,2,3,4,5,6];
+const danceOrder=[0,6,1,2,3,4,5];
 function chooseDance(direction) {
   const index=danceOrder.indexOf(show.dancers);
-  setDanceMode(direction ? danceOrder[(index+direction+8)%8] : 0);
+  setDanceMode(direction ? danceOrder[(index+direction+7)%7] : 0);
 }
 function setDanceMode(mode) {
   show.dancers=mode;
-  if (show.dancers===7) show.director=new DanceDirector();
+  if (show.dancers===6) show.director=new DanceDirector();
   show.cast.enter(show.danceMode);
   $('#dance').textContent=danceNames[show.dancers];
   settings.set('dance',danceNames[show.dancers]);
