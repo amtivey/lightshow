@@ -13,7 +13,7 @@ for (let i=4;i<scenes.length;i++) {
 }
 const paletteNames = Object.keys(palettes);
 const colorNames = ['Follow music','Shuffle',...paletteNames];
-const danceNames = ['Off','Solo','Mirrors','Pop','Trio','Stage','Haze','Auto'];
+const danceNames = ['Off','Solo','Mirrors','Pop','Trio','Haze','Auto'];
 const settings = new Settings({scene:scenes, palette:colorNames, dance:danceNames, mirror:Mirrors.names,
   shuffle:[true,false], beats:[8,16,32]});
 const show = Object.assign(new Sequence(scenes.length,Object.values(palettes)),{
@@ -31,7 +31,8 @@ function wake() {
   document.body.classList.remove('clean');
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
-    if (!menu && !show.paused && (document.fullscreenElement || sound.mode !== 'idle'))
+    if (!menu && !show.paused && !$('#update:focus-within') &&
+        (document.fullscreenElement || sound.mode !== 'idle'))
       document.body.classList.add('clean');
   },3200);
 }
@@ -39,6 +40,7 @@ function openMenu(name='') {
   menu = menu === name ? '' : name;
   for (const panel of all('.panel')) panel.hidden = panel.id !== menu;
   for (const b of all('[data-menu]')) b.setAttribute('aria-expanded',b.dataset.menu === menu);
+  syncOffer();
   wake();
 }
 for (const b of all('[data-menu]')) b.onclick = () => openMenu(b.dataset.menu);
@@ -98,6 +100,31 @@ window.addEventListener('hashchange',()=>{
   if(location.hash==='#about') openAbout();
   else if(about.open) about.close();
 });
+
+const meta = name => $('meta[name="'+name+'"]')?.content;
+function syncOffer() {
+  $('#update').hidden = !!menu || !updates.offered;
+}
+const updates = new Updates(meta('app-version') && meta('app-build'),() => {
+  const {latest,offered} = updates;
+  $('#newer').hidden = !latest;
+  if (latest) $('#newer span').textContent = 'Version '+latest.version+' ('+latest.build+') is available';
+  if (offered || $('#update:focus-within')) wake();
+  syncOffer();
+});
+$('#refresh').onclick = $('#refreshAbout').onclick = () => {
+  updates.answer();
+  location.reload();
+};
+$('#later').onclick = () => updates.answer();
+if (updates.stamped) {
+  $('#version').textContent = 'Version '+meta('app-version')+' ('+updates.build+')';
+  started.then(() => {
+    updates.check();
+    setInterval(() => updates.check(),15*60*1000);
+    document.addEventListener('visibilitychange',() => updates.check());
+  });
+}
 
 const tick = '<svg class="tick"><use href="#check"/></svg>';
 function choices(target,names,icon,select) {
@@ -180,14 +207,14 @@ function shuffle(enabled,interval=show.interval) {
 }
 for (const button of all('[data-beats]')) button.onclick = () => shuffle(true,+button.dataset.beats);
 $('#cycle').onchange = () => shuffle($('#cycle').checked);
-const danceOrder=[0,7,1,2,3,4,5,6];
+const danceOrder=[0,6,1,2,3,4,5];
 function chooseDance(direction) {
   const index=danceOrder.indexOf(show.dancers);
-  setDanceMode(direction ? danceOrder[(index+direction+8)%8] : 0);
+  setDanceMode(direction ? danceOrder[(index+direction+7)%7] : 0);
 }
 function setDanceMode(mode) {
   show.dancers=mode;
-  if (show.dancers===7) show.director=new DanceDirector();
+  if (show.dancers===6) show.director=new DanceDirector();
   show.cast.enter(show.danceMode);
   $('#dance').textContent=danceNames[show.dancers];
   settings.set('dance',danceNames[show.dancers]);
@@ -307,6 +334,7 @@ document.addEventListener('keydown',e => {
   const key = e.key.toLowerCase();
   if (key === 'h') {
     clearTimeout(idleTimer);
+    if (e.target.closest('#update')) e.target.blur();
     if (menu) openMenu();
     document.body.classList.toggle('clean');
     return;

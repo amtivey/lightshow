@@ -448,24 +448,13 @@ fn dancersAt(origin: vec2f, light: vec3f, mirror: f32) -> vec3f {
     }
     var q = (uv-.5)*vec2f(ratio,1);
     var scale = min(1.,ratio/.80);
-    if (frame.dancers == 4 || frame.dancers == 5) { scale = min(1.,ratio/1.78); }
-    if (frame.dancers == 5) { scale *= .78; }
+    if (frame.dancers == 4) { scale = min(1.,ratio/1.78); }
     var local = q*vec2f(.5625,1)/scale+.5;
-    var floorY = 514./540.;
-    var reflection = max(0.,local.y-floorY);
-    if (frame.dancers == 5) {
-        local.y -= 2*reflection;
-        var dx = abs(local.x-.5);
-        var beam = vec2f(min(dx,abs(dx-.3))*10,(local.y-.69)*2);
-        var spotlight = exp(-dot(beam,beam)*1.6);
-        var gray = dot(base,vec3f(.3,.6,.1));
-        base = vec3f(1,1,1)*spotlight*(1.7+frame.intensity+min(gray,2.)*.28)*exp(-reflection*17);
-    }
     if (frame.dancers == 4) {
         let backlight = .5+.65*exp(-dot(q,q)*3)+.22*sin(q.x*5+q.y*7+frame.t);
         base = (base*.16+frame.danceLight*backlight)*(.55+.65*frame.intensity);
     }
-    if (frame.dancers == 6) {
+    if (frame.dancers == 5) {
         var cloud = q*5+vec2f(.17*frame.t,.31*frame.t);
         var noise = mist(cloud)+.54*mist(cloud*2.2)+.29*mist(cloud*5)+.16*mist(cloud*11);
         let fog = exp(-dot(q,q)*8)*(.38+noise*noise*(.48+frame.intensity+.27*frame.kick));
@@ -492,10 +481,9 @@ fn dancersAt(origin: vec2f, light: vec3f, mirror: f32) -> vec3f {
     } else {
         ink *= .11;
     }
-    var trailColor = vec3f(.065,.57,.91)+tint*.65;
-    if (frame.dancers == 5) { trailColor = vec3f(.27,.27,.27); }
+    let trailColor = vec3f(.065,.57,.91)+tint*.65;
     base = mix(base,trailColor,mask.z);
-    if (frame.dancers == 4 || frame.dancers == 5) { base += mask.y*(vec3f(1.5,1.24,.95)+tint*.6); }
+    if (frame.dancers == 4) { base += mask.y*(vec3f(1.5,1.24,.95)+tint*.6); }
     return mix(light,mix(base,ink,mask.x),frame.danceOpacity);
 }
 fn sampleLight(uv: vec2f, mirror: f32) -> vec3f {

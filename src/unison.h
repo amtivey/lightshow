@@ -145,32 +145,20 @@ const Rig& costume(int id) {
 }
 
 void unison(ID2D1Factory* factory, ID2D1RenderTarget* target, ID2D1Brush* brush,
-            int id, int leader, double beat, float variation, float follow, float fan, const DanceEffects& fx) {
+            int id, int leader, double beat, float variation, float follow) {
     const Rig& rig=costume(id);
     const Joint* joints=rig.joints;
     float pose[16];
-    int order=(id+3-leader)%3;
+    double t=beat*16;
+    int i=int(std::floor(t));
+    float u=float(t-i);
     for (int j=0;j<16;++j) {
-        bool ripple=fan && j>=4 && j<8;
-        double t=(beat-(ripple ? order*fx.armDelay() : 0))*16;
-        int i=int(std::floor(t));
-        float u=float(t-i);
         auto sample=[&](int clip) {
             float a=danceSteps[clip*256+(i&255)][j];
             return a+u*(danceSteps[clip*256+((i+1)&255)][j]-a);
         };
-        if (ripple) pose[j]=sample(leader);
-        else {
-            float own=sample(id);
-            pose[j]=own+follow*(sample(leader)-own);
-        }
-    }
-    if (fan) for (int j=4;j<8;j+=2) {
-        float axis=(pose[j]+pose[j+1])*.5f;
-        float bias=(axis-std::clamp(axis,-40.f,40.f))*.76f;
-        float arc=(order==1 ? -fx.armSpread() : fx.armSpread())-bias;
-        pose[j]+=arc;
-        pose[j+1]+=arc;
+        float own=sample(id);
+        pose[j]=own+follow*(sample(leader)-own);
     }
     auto smooth=[](float v){v=std::clamp(v,0.f,1.f);return v*v*(3-2*v);};
     float hipX=(joints[3].x+joints[9].x)/2, hipY=joints[3].y;
@@ -211,9 +199,7 @@ void unison(ID2D1Factory* factory, ID2D1RenderTarget* target, ID2D1Brush* brush,
             return leg ? mix(torso(p),v,smooth((p.y-320)/34)) : v;
         });
     };
-    float opacity=brush->GetOpacity();
-    brush->SetOpacity(opacity*(1-fan));
-    if (fan<1) fill(rig.body,torso);
+    fill(rig.body,torso);
     for (int side=0;side<2;++side) {
         const Joint* j=joints+6*side;
         float sign=2.f*side-1, lift=pose[8+side];
@@ -222,16 +208,11 @@ void unison(ID2D1Factory* factory, ID2D1RenderTarget* target, ID2D1Brush* brush,
             return Joint{start.x+sign*len*std::cos(angle),start.y+len*std::sin(angle)};
         };
         Joint start=torso(j[0]);
-        start.x+=fan*(pose[14]+sign*12-start.x);
-        start.y+=fan*(pose[15]-start.y);
         Joint elbow=reach(start,j[0],j[1],pose[4+2*side]);
-        brush->SetOpacity(opacity);
         limb(rig.arms[side],j[0],j[1],j[2],start,elbow,reach(elbow,j[1],j[2],pose[5+2*side]),false);
         target->FillEllipse(D2D1::Ellipse(start,12,12),brush);
-        brush->SetOpacity(opacity*(1-fan));
-        if (fan<1) limb(rig.legs[side],j[3],j[4],j[5],torso(j[3]),
+        limb(rig.legs[side],j[3],j[4],j[5],torso(j[3]),
              {180+pose[10+side],j[4].y+pose[1]*.53f-lift*.57f},
              {180+pose[12+side],j[5].y-lift},true);
     }
-    brush->SetOpacity(opacity);
 }

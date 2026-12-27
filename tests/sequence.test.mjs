@@ -159,7 +159,7 @@ test('Changing selection mid-fade starts at the visible mix and disabling shuffl
 
 test('Default Auto at 50% waits for a beat and starts without user input',()=>{
   const show=new Sequence(16,colors);
-  assert.equal(show.dancers,7);
+  assert.equal(show.dancers,6);
   assert.equal(show.dancerShare,.5);
   assert.equal(show.danceOpacity,0);
   for(let i=0;i<120;i++) show.advance(1/60,i%30===0,[.1,0,0,0,0,0]);
@@ -219,7 +219,7 @@ test('All three traced performances decode into closed paths and wrap in either 
 });
 
 test('All dancer modes require audible recurring beats and stop on quiet or sustained audio',()=>{
-  for(let mode=1;mode<=7;mode++) {
+  for(let mode=1;mode<=6;mode++) {
     const show=new Sequence(16,colors);
     Object.assign(show,{dancers:mode,dancerShare:1,cycle:false});
     const play=(level,pulse,n=120)=>{
@@ -253,6 +253,24 @@ test('Dancers percentage increases screen time from zero to every rhythmic beat'
       visible+=d.opacity;
     }
     assert.ok(Math.abs(visible/1920-dancerShare)<.02);
+  }
+});
+
+test('Auto uses every mode in calm, lively and drop-heavy music without picking one twice in a row',()=>{
+  for(const [intensity,gap,expected] of [[.2,0,[1,5]],[.8,0,[1,2,3,5]],[.2,207,[1,2,3,4,5]],[.8,207,[1,2,3,4,5]]]) {
+    const d=new Sequence(16,colors).director;
+    const seen=new Set();
+    let picks=0, last;
+    for(let i=0;i<20000;i++) {
+      const before=d.peak+d.groove;
+      d.advance(.1,.5,{elapsed:4,dropAge:gap && i%gap===0 ? 0 : 8,intensity},true);
+      if(d.peak+d.groove===before) continue;
+      assert.notEqual(d.mode,last);
+      seen.add(last=d.mode);
+      picks++;
+    }
+    assert.deepEqual([...seen].sort(),expected);
+    assert.ok(picks>100);
   }
 });
 
@@ -293,7 +311,7 @@ test('Dance edits repeat and reverse a shared beat while trails follow the edite
 test('Solo, Pop and Haze shuffle the cast without repeating or switching mid-phrase',()=>{
   const show=new Sequence(16,colors);
   const seen=new Set();
-  for(const mode of [1,3,6]) {
+  for(const mode of [1,3,5]) {
     show.dancers=mode;
     show.advance(.01,false);
     const selected=show.cast.solo;
@@ -353,7 +371,7 @@ test('Solo, Trio and Haze washes follow palette changes even while paused',()=>{
   const gradient=()=>({stops:[],addColorStop(t,color){this.stops.push(color);}});
   const ctx={save(){},restore(){},translate(){},beginPath(){},rect(){},clip(){},fillRect(){},drawImage(){},
     createLinearGradient:gradient,createRadialGradient:gradient};
-  for(const mode of [1,4,6]) {
+  for(const mode of [1,4,5]) {
     show.dancers=mode;
     const washes=new Set();
     for(let i=0;i<colors.length;i++) {
@@ -443,7 +461,7 @@ test('Pop shuffles six directions and radial ripples reverse symmetrically',()=>
 
 test('Auto keeps Pop on a drop, locks mixed tiles to one pose and restores delays',()=>{
   const show=new Sequence(16,colors);
-  Object.assign(show,{dancers:7,time:0,glow:0,danceBeat:4});
+  Object.assign(show,{dancers:6,time:0,glow:0,danceBeat:4});
   Object.assign(show.director,{mode:3,phase:7.9});
   show.director.advance(.01,.5,{elapsed:2,dropAge:0},true);
   assert.equal(show.danceMode,3);
@@ -484,14 +502,12 @@ test('Group drops alternate eight beats of unison with independent routines',()=
   cast.advance(4,7.75,true,false);
   assert.equal(cast.together,.25);
   assert.equal(cast.rotation,1);
-  assert.equal(cast.crossing,.25);
   cast.advance(4,.25,false,false);
   assert.equal(cast.together,0);
   assert.equal(cast.rotation,1);
-  assert.equal(cast.crossing,0);
-  cast.advance(5,.1,true,true);
+  cast.advance(4,.1,true,true);
   assert.equal(cast.together,0);
-  cast.advance(5,5,true,true);
+  cast.advance(4,5,true,true);
   assert.equal(cast.together,8);
   assert.notEqual(cast.leader,first);
   cast.enter(1);
@@ -554,97 +570,127 @@ test('Extended hands stay inside the mask through every lane rotation',()=>{
   for(let leader=0;leader<3;leader++) for(let rotation=0;rotation<3;rotation++) {
     for(let together=8;together>0;together-=.125) {
       show.danceBeat=4*(8-together);
-      Object.assign(show.cast,{leader,rotation,together,crossing:together<=1?together:0});
+      Object.assign(show.cast,{leader,rotation,together});
       draw(show,16/9);
     }
   }
 });
 
-test('The leader stays on film while followers merge, then return to current footage',()=>{
-  const code=['dance','pose','window','unison','steps'].map(n=>source(n+'.js')).join('\n');
-  let film,arms,slot;
-  const ctx={save(){},restore(){},clearRect(){},beginPath(){},closePath(){},fill(){},
-    ellipse(){},stroke(){},translate(){slot++;},scale(){},lineTo(){},moveTo(x,y){if(slot<0)return;film[slot]??=[x,y,this.globalAlpha];},
-    arc(x,y){arms.push([slot,x,y]);}};
+// Draws Trio and lists who was drawn in which lane, trails first and the dancers last.
+function trioFrames(show) {
+  const drawn=[],rings=[];
+  let x,center;
+  const ctx={save(){},restore(){},clearRect(){},beginPath(){},fill(){},arc(){},moveTo(){},lineTo(){},stroke(){},
+    ellipse(cx,cy,r){rings.push(r);},translate(v){x=v;},scale(s){center=x+180*s;}};
   const document={createElement:()=>({getContext:()=>ctx})};
-  const draw=runInNewContext(code+'\n;dancerMask()',{document});
-  const show=new Sequence(16,colors);
-  Object.assign(show,{time:1,dancers:4,danceBeat:6.375});
-  function capture(together) {
-    film=[]; arms=[]; slot=-1;
-    show.cast.together=together;
+  const add=(id,leader,follow)=>{
+    const lane=[184,480,776].findIndex(lane=>Math.abs(lane-center)<=30);
+    assert.notEqual(lane,-1,'Dancer '+id+' is between lanes at '+center);
+    const last=drawn.at(-1);
+    drawn.push({id,lane,leader,follow,alpha:ctx.globalAlpha,layer:last ? last.layer+(id<last.id) : 0});
+  };
+  const draw=runInNewContext(source('dance.js')+`
+    silhouette=(ctx,clip)=>add([windowFrames,stageFrames,studioFrames].indexOf(clip));
+    function unison(ctx,id,clip,leader,beat,variation,follow){add(id,leader,follow);}
+    dancerMask()`,{document,add});
+  return ()=>{
+    drawn.length=rings.length=0;
     draw(show,16/9);
-    return {film,arms};
-  }
-  const original=capture(0);
-  for(let leader=0;leader<3;leader++) {
+    const layers=drawn.at(-1).layer+1;
+    const dancers=drawn.filter(d=>d.layer===layers-1);
+    const lanes=[0,1,2].map(id=>{
+      const used=new Set(drawn.filter(d=>d.id===id).map(d=>d.lane));
+      assert.equal(used.size,1,'Dancer '+id+' or her trail is in '+used.size+' lanes');
+      const alpha=dancers.filter(d=>d.id===id).reduce((sum,d)=>sum+d.alpha,0);
+      assert.ok(Math.abs(alpha-1)<1e-9,'Dancer '+id+' is not fully visible');
+      return [...used][0];
+    });
+    assert.equal(new Set(lanes).size,3,'Two dancers share a lane');
+    return {lanes,layers,dancers,rings:rings.slice()};
+  };
+}
+
+test('Followers blend into the leader’s moves in their own lanes, then back to their own footage',()=>{
+  const show=new Sequence(16,colors);
+  Object.assign(show,{time:0,dancers:4});
+  const frame=trioFrames(show);
+  for(const psychedelia of [0,1]) for(let leader=0;leader<3;leader++) {
+    show.psychedelia=psychedelia;
     show.cast.leader=leader;
-    assert.deepEqual(capture(8),original);
-    const merged=capture(1.4);
-    assert.equal(merged.film.filter(Boolean).length,1);
-    assert.deepEqual(merged.film[leader],original.film[leader]);
-    assert.equal(merged.arms.length,4);
-    assert.ok(merged.arms.every(([slot])=>slot!==leader));
-    assert.deepEqual(merged.arms[0].slice(1),merged.arms[2].slice(1));
-    const back=capture(.36);
-    assert.equal(back.film[(leader+1)%3][2],.5);
-    assert.deepEqual(capture(0),original);
+    const follow=together=>{
+      show.cast.together=together;
+      const {dancers}=frame();
+      assert.ok(dancers.every(d=>d.id!==leader || d.follow===undefined),'The leader left her footage');
+      const copies=dancers.filter(d=>d.follow!==undefined);
+      assert.ok(copies.every(d=>d.leader===leader));
+      if(!copies.length) return 0;
+      assert.equal(copies.length,2);
+      assert.equal(copies[0].follow,copies[1].follow);
+      return copies[0].follow;
+    };
+    assert.equal(follow(8),0);
+    let last=0;
+    for(let together=8;together>=0;together-=1/64) {
+      const amount=follow(together);
+      assert.ok(Math.abs(amount-last)<.06,'The followers jump at '+together);
+      if(together<=7.5 && together>=.75) assert.equal(amount,1);
+      last=amount;
+    }
+    assert.equal(last,0);
   }
 });
 
-test('The ripple cuts directly to centre for six beats and samples two earlier poses',()=>{
-  const code=['dance','pose','window','unison','steps'].map(n=>source(n+'.js')).join('\n');
-  const centers=[],rings=[],samples=[];
-  let x;
-  const ctx={save(){},restore(){},clearRect(){},beginPath(){},closePath(){},fill(){},
-    translate(v){x=v;},scale(s){centers.push(x+180*s);},lineTo(){},moveTo(){},arc(){},
-    ellipse(cx,cy,r){rings.push(r);},stroke(){}};
-  const document={createElement:()=>({getContext:()=>ctx})};
-  const draw=runInNewContext(code+`
-    const readPose=recordedPose;
-    recordedPose=(id,t)=>{if(id===2) samples.push(t);return readPose(id,t);};
-    dancerMask()`,{document,samples});
+test('Trio and its trails keep three separate lanes, and change them in one step at the flare',()=>{
   const show=new Sequence(16,colors);
-  Object.assign(show,{time:0,dancers:4,danceBeat:.125});
-  show.cast.leader=2;
-  function frame(together) {
-    centers.length=rings.length=samples.length=0;
-    show.cast.together=together;
-    draw(show,16/9);
+  Object.assign(show,{time:0,dancers:4});
+  show.danceFX.trail=.8;
+  const {cast}=show, frame=trioFrames(show);
+  for(const psychedelia of [0,.5,1]) for(let leader=0;leader<3;leader++) for(let rotation=0;rotation<3;rotation++) {
+    show.psychedelia=psychedelia;
+    Object.assign(cast,{mode:4,leader,rotation,together:8});
+    let {lanes}=frame(), radius=Infinity;
+    assert.deepEqual(lanes,[0,1,2].map(id=>(id+rotation)%3));
+    while(cast.together>0) {
+      const flare=cast.together>1 && cast.together<=1+1/32;
+      cast.advance(4,1/32,false,false);
+      const now=frame();
+      assert.equal(now.layers,psychedelia ? 3 : 1);
+      assert.deepEqual(now.lanes,flare ? lanes.map(lane=>(lane+1)%3) : lanes);
+      lanes=now.lanes;
+      // The rings contract at the start and burst outward with the lane change.
+      const {together}=cast, rings=now.rings;
+      if(!psychedelia || (together<6.6 && together>1)) assert.equal(rings.length,0);
+      else if(together<7.3 && together>6.8) {
+        assert.ok(rings[0]<radius);
+        radius=rings[0];
+      } else if(flare) radius=rings[0];
+      else if(together<1 && together>0) {
+        assert.ok(rings[0]>radius);
+        radius=rings[0];
+      }
+    }
   }
-  frame(7.1);
-  assert.deepEqual(centers,[208,480,746]);
-  const radius=rings[0];
-  frame(7);
-  assert.ok(rings[0]<radius);
-  assert.deepEqual(centers,[480,480,480]);
-  assert.ok(samples.includes(.125-.14) && samples.includes(.125-.28));
-  frame(1.001);
-  assert.deepEqual(centers,[480,480,480]);
-  frame(1);
-  assert.deepEqual(centers,[208,480,746]);
-  const splitRadius=rings[0];
-  frame(.75);
-  assert.ok(rings[0]>splitRadius && rings.length===3);
-  show.psychedelia=0;
-  frame(.75);
-  assert.equal(rings.length,0);
-  frame(7);
-  assert.deepEqual(centers,[208,480,746]);
-  assert.equal(rings.length,0);
 });
 
-test('Bass stretches the delay and treble adds spread with a smooth release',()=>{
-  const show=new Sequence(16,colors);
-  const fx=show.danceFX;
-  const update=(bass,high)=>fx.advance(.15,.5,false,show.dynamics,[bass,0,0,0,high,0],0);
-  update(.2,0);
-  const delay=fx.armDelay, spread=fx.armSpread;
-  assert.ok(delay>.14 && delay<.30 && spread>14);
-  update(0,.2);
-  assert.ok(fx.armDelay<delay && fx.armSpread>spread && fx.armSpread<=36);
-  update(0,0);
-  assert.ok(fx.armSpread<spread && fx.armDelay>.14);
+test('A real bass drop never pulls Trio together, by hand or in Auto',()=>{
+  for(const dancers of [4,6]) for(const psychedelia of [0,1]) {
+    const show=new Sequence(16,colors);
+    Object.assign(show,{time:0,dancers,psychedelia,dancerShare:1,cycle:false});
+    const frame=trioFrames(show);
+    let group=0, changes=0, lanes;
+    for(let i=0;i<1000;i++) {
+      // Four seconds of light kicks, then a heavy bass line with bright treble.
+      const kick=i%50<12;
+      show.advance(.01,i%50===0,i<400 ? [kick ? .004 : 0,0,0,.025,0,0] : [kick ? .15 : 0,0,0,.025,.05,.05]);
+      if(show.danceMode!==4 || !show.danceOpacity) continue;
+      const now=frame().lanes;
+      if(show.cast.together>0) group++;
+      if(lanes && now.join()!==lanes.join()) changes++;
+      lanes=now;
+    }
+    assert.ok(group>350 && group<450,'The group part lasted '+group+' frames');
+    assert.equal(changes,1);
+  }
 });
 
 const warningText='Luma shows flashing lights and patterns that may trigger seizures in people with photosensitive epilepsy. '+
@@ -654,7 +700,7 @@ const sliderMarkup=()=>[...source('index.html')
   .matchAll(/type="range" id="(?<id>\w+)" min="0" max="(?<max>\d+)" value="(?<value>\d+)"/g)].map(match=>match.groups);
 
 // Runs the real app against a stub page. Without navigator.gpu it takes the Canvas 2D path.
-async function startApp({saved={},hash='',storage}={}) {
+async function startApp({saved={},hash='',storage,build,session={},fetch}={}) {
   const elements=new Map(), listeners={}, frames=[], played=[];
   const listen=(type,fn)=>(listeners[type]??=[]).push(fn);
   const element=()=>({
@@ -667,13 +713,23 @@ async function startApp({saved={},hash='',storage}={}) {
   const $=selector=>elements.get(selector) || elements.set(selector,element()).get(selector);
   const sliders=sliderMarkup().map(({id,max,value})=>
     Object.assign($('#'+id),{id,max,value,previousElementSibling:{}}));
-  const location={hash,href:'http://localhost/'+hash};
+  if(build) {
+    $('meta[name="app-build"]').content=build;
+    $('meta[name="app-version"]').content='1.0.0';
+  }
+  // As in the markup, which the stub elements don't read.
+  $('#version').textContent='Development build';
+  $('#update').hidden=$('#newer').hidden=true;
+  const timers=[], reloads=[];
+  const location={hash,href:'http://localhost/'+hash,reload:()=>reloads.push(1)};
   const page={
     document:{querySelector:$,querySelectorAll:selector=>selector==='input[type=range]' ? sliders : [],
       createElement:element,addEventListener:listen,body:element()},
     window:{addEventListener:listen},navigator:{},console:{warn(){}},location,
     history:{replaceState(){location.hash='';}},setTimeout(){},clearTimeout(){},
     requestAnimationFrame:fn=>frames.push(fn),
+    setInterval:(fn,ms)=>timers.push([fn,ms]),fetch,AbortSignal,
+    sessionStorage:storage || {getItem:key=>session[key] ?? null,setItem(key,value){session[key]=value;}},
     localStorage:storage || {getItem:key=>saved[key] ?? null,setItem(key,value){saved[key]=value;},
       removeItem(key){delete saved[key];}}
   };
@@ -683,7 +739,7 @@ async function startApp({saved={},hash='',storage}={}) {
   sound.play=async file=>{played.push(file);};
   const settle=()=>new Promise(resolve=>setImmediate(resolve));
   await settle();
-  return {...app,$,show,frames,played,saved,settle,
+  return {...app,$,show,frames,played,saved,settle,session,timers,reloads,document:page.document,
     fire(type,event={}) {
       for(const fn of listeners[type]) fn({preventDefault(){},target:{matches:()=>false,closest:()=>null},...event});
     }};
@@ -781,7 +837,7 @@ test('The first visit starts with the defaults and saves nothing',async()=>{
       ['psychedelia',100,1,'100%'],['dancerShare',50,.5,'50%']],
     scene:[0,'Silk',[1,...Array(15).fill(0)]],
     palette:['mood',1,'Color palette · Tidal',plain(colors[1])],
-    dance:[7,'Auto'],mirror:[0,6,1,'Auto'],shuffle:[true,8,true],paused:false
+    dance:[6,'Auto'],mirror:[0,6,1,'Auto'],shuffle:[true,8,true],paused:false
   });
   const {defaults,limits}=app.settings.constructor;
   for(const {id,max,value} of sliderMarkup()) assert.deepEqual([limits[id],defaults[id]],[+max,+value]);
@@ -853,6 +909,19 @@ test('Damaged, outdated and incomplete data fall back to the defaults',async()=>
   assert.deepEqual(plain(settings.values),{...plain(settings.constructor.defaults),scene:'Hive',glow:20});
 });
 
+test('V cycles through the dance modes, and a saved Stage falls back to Auto',async()=>{
+  const app=await startApp({saved:{...stored({...custom,dance:'Stage'}),'luma-warning-accepted':'yes'}});
+  assert.deepEqual(look(app).dance,[6,'Auto']);
+  assert.equal(app.show.scene,6); // The other saved settings still apply.
+  const names=['Solo','Mirrors','Pop','Trio','Haze','Off','Auto'];
+  for(const name of names) {
+    app.fire('keydown',{key:'v'});
+    assert.equal(app.$('#dance').textContent,name);
+    app.fire('pagehide');
+    assert.deepEqual(look(await startApp({saved:app.saved})).dance,look(app).dance);
+  }
+});
+
 test('With blocked or full storage the settings still work until the page closes',async()=>{
   const fail=()=>{throw Error('Access denied');};
   const first=look(await startApp());
@@ -865,4 +934,155 @@ test('With blocked or full storage the settings still work until the page closes
     app.$('#reset').onclick();
     assert.equal(app.show.scene,0);
   }
+});
+
+// Serves version.json to a page with build aaa1111. Set build or reply to change the answer.
+function publish(build) {
+  const site={build,requests:[]};
+  site.reply=async()=>({ok:true,json:async()=>({version:'1.1.0',build:site.build,builtAt:'2026-12-27T12:00:00Z'})});
+  site.fetch=(...request)=>{site.requests.push(request);return site.reply();};
+  site.open=async options=>{
+    const app=await startApp({saved:{'luma-warning-accepted':'yes'},build:'aaa1111',fetch:site.fetch,...options});
+    app.offer=()=>[!app.$('#update').hidden,!app.$('#newer').hidden];
+    app.check=async()=>{app.fire('visibilitychange');await app.settle();};
+    return app;
+  };
+  return site;
+}
+
+test('About shows the version, and an unstamped page never checks for another',async()=>{
+  const site=publish('bbb2222');
+  assert.equal((await site.open()).$('#version').textContent,'Version 1.0.0 (aaa1111)');
+  site.requests.length=0;
+  for(const build of [undefined,'dev']) {
+    const app=await site.open({build});
+    assert.equal(app.$('#version').textContent,'Development build');
+    assert.equal(app.timers.length+site.requests.length,0);
+    assert.deepEqual(app.offer(),[false,false]);
+  }
+});
+
+test('Only a different build is offered, and the page never reloads by itself',async()=>{
+  const site=publish('aaa1111'); // Its version number differs, but only the build counts.
+  const app=await site.open();
+  assert.deepEqual(app.offer(),[false,false]);
+  site.build='bbb2222';
+  await app.check();
+  assert.deepEqual(app.offer(),[true,true]);
+  assert.equal(app.$('#newer span').textContent,'Version 1.1.0 (bbb2222) is available');
+  site.build='aaa1111';
+  await app.check();
+  assert.deepEqual(app.offer(),[false,false]);
+  assert.equal(app.reloads.length,0);
+});
+
+test('The page checks after the warning, on return and every 15 minutes, one request at a time',async()=>{
+  const site=publish('aaa1111');
+  const app=await site.open({saved:{}});
+  assert.equal(site.requests.length,0);
+  app.$('#accept').onclick();
+  await app.settle();
+  assert.equal(site.requests.length,1);
+  assert.equal(site.requests[0][0],'version.json');
+  assert.equal(site.requests[0][1].cache,'no-store');
+  const [[tick,ms]]=app.timers;
+  assert.equal(ms,15*60*1000);
+  app.document.hidden=true;
+  tick();
+  await app.check();
+  assert.equal(site.requests.length,1);
+  app.document.hidden=false;
+  app.fire('visibilitychange');
+  tick();
+  assert.equal(site.requests.length,2);
+  await app.settle();
+  tick();
+  assert.equal(site.requests.length,3);
+});
+
+test('Menus hide the offer without dismissing it, even when it arrives behind a panel',async()=>{
+  const site=publish('aaa1111');
+  const app=await site.open();
+  app.fire('keydown',{key:'d'});
+  site.build='bbb2222';
+  await app.check();
+  assert.deepEqual(app.offer(),[false,true]);
+  app.fire('keydown',{key:'Escape'});
+  assert.deepEqual(app.offer(),[true,true]);
+  app.fire('keydown',{key:'s'});
+  assert.deepEqual(app.offer(),[false,true]);
+  app.fire('keydown',{key:'Escape'});
+  assert.deepEqual(app.offer(),[true,true]);
+});
+
+test('Later hides the offer for that build only, and About keeps it',async()=>{
+  const site=publish('bbb2222');
+  const app=await site.open();
+  app.$('#later').onclick();
+  assert.deepEqual(app.offer(),[false,true]);
+  await app.check();
+  assert.deepEqual(app.offer(),[false,true]);
+  assert.deepEqual((await site.open({session:app.session})).offer(),[false,true]);
+  assert.deepEqual((await site.open()).offer(),[true,true]);
+  site.build='ccc3333';
+  await app.check();
+  assert.deepEqual(app.offer(),[true,true]);
+  app.$('#later').onclick();
+  site.build='bbb2222';
+  await app.check();
+  assert.deepEqual(app.offer(),[false,true]);
+  assert.equal(app.reloads.length,0);
+});
+
+test('Refresh reloads once and does not ask again if the old page comes back',async()=>{
+  for(const button of ['#refresh','#refreshAbout']) {
+    const site=publish('bbb2222');
+    const app=await site.open();
+    app.$(button).onclick();
+    assert.equal(app.reloads.length,1);
+    const {session}=app;
+    assert.deepEqual((await site.open({session})).offer(),[false,true]);
+    // The new page can be offered another build, and after that this one again.
+    assert.deepEqual((await site.open({session,build:'bbb2222'})).offer(),[false,false]);
+    site.build='ccc3333';
+    const next=await site.open({session,build:'bbb2222'});
+    assert.deepEqual(next.offer(),[true,true]);
+    next.$('#refresh').onclick();
+    site.build='bbb2222';
+    assert.deepEqual((await site.open({session,build:'ccc3333'})).offer(),[true,true]);
+  }
+});
+
+test('Failed and damaged version checks show nothing, and the next check still works',async()=>{
+  const json=value=>async()=>({ok:true,json:async()=>value});
+  const site=publish('bbb2222');
+  const {reply}=site;
+  for(const bad of [async()=>{throw TypeError('Failed to fetch');},()=>{throw Error('Blocked');},
+    async()=>({ok:false,json:async()=>({version:'1.1.0',build:'bbb2222'})}),
+    async()=>({ok:true,json:async()=>JSON.parse('<!doctype html>')}),
+    ...[null,7,[],{},{version:'1.1.0'},{build:'bbb2222'}].map(json),
+    ...[7,'','   ','abc def','abc\t','dev'].map(build=>json({version:'0.9.0',build})),
+    ...[7,'',' \t '].map(version=>json({version,build:'ccc3333'}))]) {
+    site.reply=bad;
+    const app=await site.open();
+    assert.deepEqual(app.offer(),[false,false]);
+    assert.equal(app.frames.length,1);
+    site.reply=reply;
+    await app.check();
+    assert.deepEqual(app.offer(),[true,true]);
+    site.reply=bad; // A failure doesn't take back or replace a known update.
+    await app.check();
+    assert.deepEqual(app.offer(),[true,true]);
+    assert.equal(app.$('#newer span').textContent,'Version 1.1.0 (bbb2222) is available');
+  }
+});
+
+test('With blocked storage the offer and Later still work until the page closes',async()=>{
+  const fail=()=>{throw Error('Access denied');};
+  const app=await publish('bbb2222').open({storage:{getItem:fail,setItem:fail}});
+  app.$('#accept').onclick();
+  await app.settle();
+  assert.deepEqual(app.offer(),[true,true]);
+  app.$('#later').onclick();
+  assert.deepEqual(app.offer(),[false,true]);
 });
