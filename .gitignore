@@ -1,5 +1,6 @@
 /build/
 /Luma.exe
 /Luma.html
+/version.json
 *.user
 __pycache__/

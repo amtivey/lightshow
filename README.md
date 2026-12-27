@@ -54,9 +54,16 @@ Install Visual Studio with the Desktop development with C++ workload and Windows
 
 Send all work PRs to `dev`, the default branch, for human testing. `main` is live at [virtualarenas.com/lightshow](https://virtualarenas.com/lightshow/). Only Mat merges `dev` into `main`, with a merge commit, never a squash. See [hosting](docs/hosting.md) for setup and rollback.
 
+`node web.mjs --pack` writes the two files to publish: `Luma.html`, as the site’s `index.html`, and then `version.json` next to it. Always publish both from the same build.
+
+- **Version:** to raise it, edit `app-version` in `web/index.html`. It is nowhere else.
+- **Build:** `--pack` puts the short commit in both files. It is `dev` with uncommitted changes in `web/` or `web.mjs`, in a copy without Git, and on the local server (`node web.mjs`).
+- **Cache headers:** the web server should send `Cache-Control: no-cache` with the page and `no-store` with `version.json`, as the local server does. Scripts and styles are inside the page, so they can’t be out of date by themselves. See [the nginx rules](docs/hosting.md#cache-headers).
+
 ## Check a change
 
 - `node --test tests/sequence.test.mjs` checks the web timing, dynamics, shuffle logic, saved settings and the refresh offer.
+- `node --test tests/version.test.mjs` checks the version and build in the page and `version.json`.
 - `bash tests/dev-page.sh` checks the job that puts `dev` online for testing. See [hosting](docs/hosting.md).
 - `build.cmd test` checks native audio analysis and sequencing.
 - `build.cmd render` renders test frames offscreen.

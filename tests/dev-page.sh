@@ -28,8 +28,9 @@ is_online() { # is_online <commit> <number of commits on gh-pages>
   count=$(pages rev-list --count gh-pages)
   [ "$count" = "$2" ] || fail "gh-pages has $count commits instead of $2"
   [ "$(pages log -1 --format=%s gh-pages)" = "Deploy test version $1" ] || fail "$1 isn't online"
-  [ "$(pages ls-tree -r --name-only gh-pages)" = index.html ] || fail 'gh-pages has other files'
-  [[ $(pages show gh-pages:index.html) == *"Test version ${1:0:7}<"* ]] || fail 'the page has another commit'
+  [ "$(pages ls-tree -r --name-only gh-pages | xargs)" = 'index.html version.json' ] || fail 'gh-pages has other files'
+  [[ $(pages show gh-pages:index.html) == *"<meta name=\"app-build\" content=\"${1:0:7}\">"* ]] || fail 'the page has another commit'
+  [[ $(pages show gh-pages:version.json) == *"\"build\":\"${1:0:7}\""* ]] || fail 'version.json has another commit'
 }
 
 # The files as they are here, also before they are committed.
@@ -53,7 +54,8 @@ is_online "$first" 2
 [ "$(pages log --format=%s gh-pages | tail -1)" = 'by hand' ] || fail 'the history of gh-pages is gone'
 page=$(pages show gh-pages:index.html)
 [[ $page == *'<meta name="robots" content="noindex">'* ]] || fail 'the test page can be indexed'
-[[ $page == *"<title>Test ${first:0:7} · Luma"* ]] || fail 'the title has no commit'
+[[ $page == *"<title>Test version ${first:0:7} · Luma"* ]] || fail 'the title has no commit'
+[[ $page == *'<strong>Test version</strong>'* ]] || fail 'About has no label'
 
 echo '- nothing happens without a new commit'
 publish
@@ -110,6 +112,7 @@ printf '#!/bin/sh\necho refused on purpose\nexit 1\n' >"$LIGHTSHOW_URL/hooks/pre
 chmod +x "$LIGHTSHOW_URL/hooks/pre-receive"
 silent 'just refused'
 [ -s "$LIGHTSHOW_OWN/log" ] || fail 'the refused commit was not built'
+version=$(<"$LIGHTSHOW_OWN/pending-$commit.json")
 rm "$LIGHTSHOW_OWN/log" # another test or pack run would recreate it
 touch -d '61 minutes ago' "$LIGHTSHOW_OWN/offline"
 says 'refused on purpose'
@@ -127,6 +130,8 @@ is_online "$commit" 6
 [ ! -e "$LIGHTSHOW_OWN/log" ] || fail 'it rebuilt on recovery'
 (cd "$tmp/work" && node web.mjs --pack "--test=${commit:0:7}" >/dev/null)
 pages show gh-pages:index.html | cmp - "$tmp/work/Luma.html" || fail 'the retry published a different page'
+[ "$(pages show gh-pages:version.json)" = "$version" ] || fail 'the retry published a different version.json'
+! compgen -G "$LIGHTSHOW_OWN/pending-*" >/dev/null || fail 'the published files are still pending'
 
 echo '- a newer dev commit supersedes a refused build'
 merge 'refused and superseded'

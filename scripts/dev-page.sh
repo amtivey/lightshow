@@ -11,7 +11,7 @@ page=${LIGHTSHOW_PAGE:-https://amtivey.github.io/lightshow/}
 
 repo=$own/repo # its own checkout. Next to it are:
 # failed   the last commit that failed
-# pending-<dev SHA>.html  the validated page until its push succeeds or dev moves
+# pending-<dev SHA>.html and .json  the validated page and its version.json, until the push succeeds or dev moves
 # checked  the last gh-pages commit that was seen online, or that Mat was told about
 # offline  since when GitHub fails. Not empty once Mat was told
 # log      the last tests and build
@@ -59,7 +59,7 @@ fi
 message="Deploy test version $commit"
 if [ "$(git log -1 --format=%s origin/gh-pages)" = "$message" ] ||
   [ "$commit" = "$(cat "$own/failed" 2>/dev/null)" ]; then
-  rm -f "$own/offline" "$own"/pending-*.html
+  rm -f "$own/offline" "$own"/pending-*
   exit 0
 fi
 
@@ -70,7 +70,9 @@ build() {
     timeout -k 10 300 node --test tests/sequence.test.mjs &&
     timeout -k 10 60 node web.mjs --pack "--test=$short" &&
     { grep -q "Test version $short" Luma.html && grep -q 'content="noindex"' Luma.html ||
-      { echo "Luma.html isn't marked as the test version."; false; }; }
+      { echo "Luma.html isn't marked as the test version."; false; }; } &&
+    { grep -q "name=\"app-build\" content=\"$short\"" Luma.html && grep -q "\"build\":\"$short\"" version.json ||
+      { echo "Luma.html and version.json don't both have build $short."; false; }; }
 }
 
 build_failed() {
@@ -91,15 +93,18 @@ build_failed() {
   exit 0
 }
 
-pending=$own/pending-$commit.html
-if [ ! -f "$pending" ]; then
-  rm -f "$own"/pending-*.html
+pending=$own/pending-$commit
+if [ ! -f "$pending.html" ] || [ ! -f "$pending.json" ]; then
+  rm -f "$own"/pending-*
   build </dev/null >"$own/log" 2>&1 || build_failed "$?"
-  mv Luma.html "$pending"
+  mv Luma.html "$pending.html"
+  mv version.json "$pending.json"
 fi
 
-# A commit on top of gh-pages with only the page. If someone else pushed in between, this push fails and theirs stays.
-tree=$(printf '100644 blob %s\tindex.html\n' "$(git hash-object -w "$pending")" | git mktree)
+# A commit on top of gh-pages with only these two files. If someone else pushed in between, this push fails and theirs stays.
+html=$(git hash-object -w "$pending.html")
+json=$(git hash-object -w "$pending.json")
+tree=$(printf '100644 blob %s\t%s\n' "$html" index.html "$json" version.json | git mktree)
 new=$(git commit-tree "$tree" -p origin/gh-pages -m "$message")
 github push -q "$url" "$new:refs/heads/gh-pages"
-rm -f "$own/offline" "$pending"
+rm -f "$own/offline" "$own"/pending-*

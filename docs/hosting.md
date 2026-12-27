@@ -7,9 +7,9 @@
 
 ## The test version
 
-A Hermes job without an agent looks for a new commit on `dev` every 2 minutes. It runs `node --test tests/sequence.test.mjs`, builds the page and pushes it to the `gh-pages` branch, which GitHub Pages publishes. If the tests or the build fail, the page stays as it is.
+A Hermes job without an agent looks for a new commit on `dev` every 2 minutes. It runs `node --test tests/sequence.test.mjs`, builds the page and `version.json` and pushes both to the `gh-pages` branch, which GitHub Pages publishes. If the tests or the build fail, the page stays as it is.
 
-The tab title and **About** say that it is the test version, and which commit. If you still see the old one, reload after a few minutes: browsers may keep the page for 10 minutes.
+The tab title and **About** say that it is the test version, and which commit. If you still see the old one, reload after a few minutes: browsers may keep the page for 10 minutes. GitHub Pages sends that limit with every file, also `version.json`, and it can't be changed.
 
 The job works in `/opt/data/lightshow-dev-page` and never in `/opt/data/home/lightshow`.
 
@@ -79,7 +79,7 @@ Replace `/path/to/webroot` with the absolute directory for virtualarenas.com, **
 sudo scripts/install.sh /path/to/webroot
 ```
 
-This creates a non-login `lightshow-build` account and one job in `/etc/cron.d/lightshow`. Every minute the job asks GitHub for `main`. For a new SHA it fetches just that revision into a fresh directory, runs `node --test tests/sequence.test.mjs` and then `node web.mjs --pack`, all unprivileged. Root checks `Luma.html` (plain, no links, nonempty, at most 16 MiB) and renames a staged copy over `lightshow/index.html`. The first update saves the existing page as `manual`.
+This creates a non-login `lightshow-build` account and one job in `/etc/cron.d/lightshow`. Every minute the job asks GitHub for `main`. For a new SHA it fetches just that revision into a fresh directory, runs `node --test tests/sequence.test.mjs` and then `node web.mjs --pack`, all unprivileged. Root checks `Luma.html` and `version.json` (plain, no links, nonempty, at most 16 MiB), renames a staged copy of the page over `lightshow/index.html`, and then puts `version.json` next to it. In between there is no `version.json`, so it never belongs to another page. The first update saves the existing page as `manual`.
 
 **Changes to the deploy code need a reinstall.** Cron runs only the root-owned copy in `/var/lib/lightshow`, never a script from the build or Hermes. Review changes on `main`, then run:
 
@@ -89,6 +89,27 @@ git pull --ff-only origin main
 sudo scripts/install.sh /path/to/webroot
 ```
 
+A reinstall doesn't build the same commit again. What changed takes effect with the next merge into `main`.
+
+### Cache headers
+
+Once, in the nginx `server` block for virtualarenas.com:
+
+```nginx
+location = /lightshow/index.html { add_header Cache-Control no-cache; }
+location = /lightshow/version.json { add_header Cache-Control no-store; }
+```
+
+This works if `root` is set in the `server` block. If it is inside a `location`, repeat it in both rules. Then:
+
+```sh
+sudo nginx -t && sudo systemctl reload nginx
+curl -fsSI https://virtualarenas.com/lightshow/ | grep -i cache-control
+curl -fsSI https://virtualarenas.com/lightshow/version.json | grep -i cache-control
+```
+
+Without these rules, browsers decide for themselves how long to keep the page.
+
 ### Check the live commit
 
 Allow up to five minutes. Check the installed SHA, log and public response:
@@ -97,7 +118,10 @@ Allow up to five minutes. Check the installed SHA, log and public response:
 sudo cat /var/lib/lightshow/live
 sudo tail -40 /var/lib/lightshow/log
 curl -fsSI https://virtualarenas.com/lightshow/
+curl -fsS https://virtualarenas.com/lightshow/version.json
 ```
+
+**About** on the page shows the same version and build as `version.json`.
 
 A failed fetch, test or build leaves the page alone. The job remembers the attempted SHA even on failure. It waits for another merge; to retry after fixing a transient problem, clear just that marker (this also cancels a rollback hold):
 
@@ -107,7 +131,7 @@ sudo rm -f /var/lib/lightshow/attempt
 
 ### Go back one version
 
-From `~/lightshow`, restore the saved page. The job won't put the same SHA back; the next merge resumes updates.
+From `~/lightshow`, restore the saved page and its `version.json`, if it had one. The job won't put the same SHA back; the next merge resumes updates.
 
 ```sh
 sudo scripts/install.sh --back
@@ -115,7 +139,7 @@ sudo scripts/install.sh --back
 
 ### Stop updates
 
-This removes the cron job, the installed script and the backup, so going back is no longer possible. The live page, log and build account stay. Installing again, for the same or another web root, puts the current `main` online, also after a rollback. To change the web root, remove first, then install.
+This removes the cron job, the installed script and the backup, so going back is no longer possible. The live page, its `version.json`, log and build account stay. Installing again, for the same or another web root, puts the current `main` online, also after a rollback. To change the web root, remove first, then install.
 
 ```sh
 sudo scripts/install.sh --remove
