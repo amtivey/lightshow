@@ -502,11 +502,9 @@ test('Group drops alternate eight beats of unison with independent routines',()=
   cast.advance(4,7.75,true,false);
   assert.equal(cast.together,.25);
   assert.equal(cast.rotation,1);
-  assert.equal(cast.crossing,.25);
   cast.advance(4,.25,false,false);
   assert.equal(cast.together,0);
   assert.equal(cast.rotation,1);
-  assert.equal(cast.crossing,0);
   cast.advance(4,.1,true,true);
   assert.equal(cast.together,0);
   cast.advance(4,5,true,true);
@@ -572,97 +570,127 @@ test('Extended hands stay inside the mask through every lane rotation',()=>{
   for(let leader=0;leader<3;leader++) for(let rotation=0;rotation<3;rotation++) {
     for(let together=8;together>0;together-=.125) {
       show.danceBeat=4*(8-together);
-      Object.assign(show.cast,{leader,rotation,together,crossing:together<=1?together:0});
+      Object.assign(show.cast,{leader,rotation,together});
       draw(show,16/9);
     }
   }
 });
 
-test('The leader stays on film while followers merge, then return to current footage',()=>{
-  const code=['dance','pose','window','unison','steps'].map(n=>source(n+'.js')).join('\n');
-  let film,arms,slot;
-  const ctx={save(){},restore(){},clearRect(){},beginPath(){},closePath(){},fill(){},
-    ellipse(){},stroke(){},translate(){slot++;},scale(){},lineTo(){},moveTo(x,y){if(slot<0)return;film[slot]??=[x,y,this.globalAlpha];},
-    arc(x,y){arms.push([slot,x,y]);}};
+// Draws Trio and lists who was drawn in which lane, trails first and the dancers last.
+function trioFrames(show) {
+  const drawn=[],rings=[];
+  let x,center;
+  const ctx={save(){},restore(){},clearRect(){},beginPath(){},fill(){},arc(){},moveTo(){},lineTo(){},stroke(){},
+    ellipse(cx,cy,r){rings.push(r);},translate(v){x=v;},scale(s){center=x+180*s;}};
   const document={createElement:()=>({getContext:()=>ctx})};
-  const draw=runInNewContext(code+'\n;dancerMask()',{document});
-  const show=new Sequence(16,colors);
-  Object.assign(show,{time:1,dancers:4,danceBeat:6.375});
-  function capture(together) {
-    film=[]; arms=[]; slot=-1;
-    show.cast.together=together;
+  const add=(id,leader,follow)=>{
+    const lane=[184,480,776].findIndex(lane=>Math.abs(lane-center)<=30);
+    assert.notEqual(lane,-1,'Dancer '+id+' is between lanes at '+center);
+    const last=drawn.at(-1);
+    drawn.push({id,lane,leader,follow,alpha:ctx.globalAlpha,layer:last ? last.layer+(id<last.id) : 0});
+  };
+  const draw=runInNewContext(source('dance.js')+`
+    silhouette=(ctx,clip)=>add([windowFrames,stageFrames,studioFrames].indexOf(clip));
+    function unison(ctx,id,clip,leader,beat,variation,follow){add(id,leader,follow);}
+    dancerMask()`,{document,add});
+  return ()=>{
+    drawn.length=rings.length=0;
     draw(show,16/9);
-    return {film,arms};
-  }
-  const original=capture(0);
-  for(let leader=0;leader<3;leader++) {
+    const layers=drawn.at(-1).layer+1;
+    const dancers=drawn.filter(d=>d.layer===layers-1);
+    const lanes=[0,1,2].map(id=>{
+      const used=new Set(drawn.filter(d=>d.id===id).map(d=>d.lane));
+      assert.equal(used.size,1,'Dancer '+id+' or her trail is in '+used.size+' lanes');
+      const alpha=dancers.filter(d=>d.id===id).reduce((sum,d)=>sum+d.alpha,0);
+      assert.ok(Math.abs(alpha-1)<1e-9,'Dancer '+id+' is not fully visible');
+      return [...used][0];
+    });
+    assert.equal(new Set(lanes).size,3,'Two dancers share a lane');
+    return {lanes,layers,dancers,rings:rings.slice()};
+  };
+}
+
+test('Followers blend into the leader’s moves in their own lanes, then back to their own footage',()=>{
+  const show=new Sequence(16,colors);
+  Object.assign(show,{time:0,dancers:4});
+  const frame=trioFrames(show);
+  for(const psychedelia of [0,1]) for(let leader=0;leader<3;leader++) {
+    show.psychedelia=psychedelia;
     show.cast.leader=leader;
-    assert.deepEqual(capture(8),original);
-    const merged=capture(1.4);
-    assert.equal(merged.film.filter(Boolean).length,1);
-    assert.deepEqual(merged.film[leader],original.film[leader]);
-    assert.equal(merged.arms.length,4);
-    assert.ok(merged.arms.every(([slot])=>slot!==leader));
-    assert.deepEqual(merged.arms[0].slice(1),merged.arms[2].slice(1));
-    const back=capture(.36);
-    assert.equal(back.film[(leader+1)%3][2],.5);
-    assert.deepEqual(capture(0),original);
+    const follow=together=>{
+      show.cast.together=together;
+      const {dancers}=frame();
+      assert.ok(dancers.every(d=>d.id!==leader || d.follow===undefined),'The leader left her footage');
+      const copies=dancers.filter(d=>d.follow!==undefined);
+      assert.ok(copies.every(d=>d.leader===leader));
+      if(!copies.length) return 0;
+      assert.equal(copies.length,2);
+      assert.equal(copies[0].follow,copies[1].follow);
+      return copies[0].follow;
+    };
+    assert.equal(follow(8),0);
+    let last=0;
+    for(let together=8;together>=0;together-=1/64) {
+      const amount=follow(together);
+      assert.ok(Math.abs(amount-last)<.06,'The followers jump at '+together);
+      if(together<=7.5 && together>=.75) assert.equal(amount,1);
+      last=amount;
+    }
+    assert.equal(last,0);
   }
 });
 
-test('The ripple cuts directly to centre for six beats and samples two earlier poses',()=>{
-  const code=['dance','pose','window','unison','steps'].map(n=>source(n+'.js')).join('\n');
-  const centers=[],rings=[],samples=[];
-  let x;
-  const ctx={save(){},restore(){},clearRect(){},beginPath(){},closePath(){},fill(){},
-    translate(v){x=v;},scale(s){centers.push(x+180*s);},lineTo(){},moveTo(){},arc(){},
-    ellipse(cx,cy,r){rings.push(r);},stroke(){}};
-  const document={createElement:()=>({getContext:()=>ctx})};
-  const draw=runInNewContext(code+`
-    const readPose=recordedPose;
-    recordedPose=(id,t)=>{if(id===2) samples.push(t);return readPose(id,t);};
-    dancerMask()`,{document,samples});
+test('Trio and its trails keep three separate lanes, and change them in one step at the flare',()=>{
   const show=new Sequence(16,colors);
-  Object.assign(show,{time:0,dancers:4,danceBeat:.125});
-  show.cast.leader=2;
-  function frame(together) {
-    centers.length=rings.length=samples.length=0;
-    show.cast.together=together;
-    draw(show,16/9);
+  Object.assign(show,{time:0,dancers:4});
+  show.danceFX.trail=.8;
+  const {cast}=show, frame=trioFrames(show);
+  for(const psychedelia of [0,.5,1]) for(let leader=0;leader<3;leader++) for(let rotation=0;rotation<3;rotation++) {
+    show.psychedelia=psychedelia;
+    Object.assign(cast,{mode:4,leader,rotation,together:8});
+    let {lanes}=frame(), radius=Infinity;
+    assert.deepEqual(lanes,[0,1,2].map(id=>(id+rotation)%3));
+    while(cast.together>0) {
+      const flare=cast.together>1 && cast.together<=1+1/32;
+      cast.advance(4,1/32,false,false);
+      const now=frame();
+      assert.equal(now.layers,psychedelia ? 3 : 1);
+      assert.deepEqual(now.lanes,flare ? lanes.map(lane=>(lane+1)%3) : lanes);
+      lanes=now.lanes;
+      // The rings contract at the start and burst outward with the lane change.
+      const {together}=cast, rings=now.rings;
+      if(!psychedelia || (together<6.6 && together>1)) assert.equal(rings.length,0);
+      else if(together<7.3 && together>6.8) {
+        assert.ok(rings[0]<radius);
+        radius=rings[0];
+      } else if(flare) radius=rings[0];
+      else if(together<1 && together>0) {
+        assert.ok(rings[0]>radius);
+        radius=rings[0];
+      }
+    }
   }
-  frame(7.1);
-  assert.deepEqual(centers,[208,480,746]);
-  const radius=rings[0];
-  frame(7);
-  assert.ok(rings[0]<radius);
-  assert.deepEqual(centers,[480,480,480]);
-  assert.ok(samples.includes(.125-.14) && samples.includes(.125-.28));
-  frame(1.001);
-  assert.deepEqual(centers,[480,480,480]);
-  frame(1);
-  assert.deepEqual(centers,[208,480,746]);
-  const splitRadius=rings[0];
-  frame(.75);
-  assert.ok(rings[0]>splitRadius && rings.length===3);
-  show.psychedelia=0;
-  frame(.75);
-  assert.equal(rings.length,0);
-  frame(7);
-  assert.deepEqual(centers,[208,480,746]);
-  assert.equal(rings.length,0);
 });
 
-test('Bass stretches the delay and treble adds spread with a smooth release',()=>{
-  const show=new Sequence(16,colors);
-  const fx=show.danceFX;
-  const update=(bass,high)=>fx.advance(.15,.5,false,show.dynamics,[bass,0,0,0,high,0],0);
-  update(.2,0);
-  const delay=fx.armDelay, spread=fx.armSpread;
-  assert.ok(delay>.14 && delay<.30 && spread>14);
-  update(0,.2);
-  assert.ok(fx.armDelay<delay && fx.armSpread>spread && fx.armSpread<=36);
-  update(0,0);
-  assert.ok(fx.armSpread<spread && fx.armDelay>.14);
+test('A real bass drop never pulls Trio together, by hand or in Auto',()=>{
+  for(const dancers of [4,6]) for(const psychedelia of [0,1]) {
+    const show=new Sequence(16,colors);
+    Object.assign(show,{time:0,dancers,psychedelia,dancerShare:1,cycle:false});
+    const frame=trioFrames(show);
+    let group=0, changes=0, lanes;
+    for(let i=0;i<1000;i++) {
+      // Four seconds of light kicks, then a heavy bass line with bright treble.
+      const kick=i%50<12;
+      show.advance(.01,i%50===0,i<400 ? [kick ? .004 : 0,0,0,.025,0,0] : [kick ? .15 : 0,0,0,.025,.05,.05]);
+      if(show.danceMode!==4 || !show.danceOpacity) continue;
+      const now=frame().lanes;
+      if(show.cast.together>0) group++;
+      if(lanes && now.join()!==lanes.join()) changes++;
+      lanes=now;
+    }
+    assert.ok(group>350 && group<450,'The group part lasted '+group+' frames');
+    assert.equal(changes,1);
+  }
 });
 
 const warningText='Luma shows flashing lights and patterns that may trigger seizures in people with photosensitive epilepsy. '+

@@ -231,10 +231,6 @@ class DanceEffects {
   nextReverse=false;
   trail=0;
   blur=0;
-  bass=0;
-  sparkle=0;
-  get armDelay() { return .14+.16*this.bass; }
-  get armSpread() { return 14+10*this.bass+12*this.sparkle; }
   start=0;
 
   // Sample the edited timeline for both the dancer and its afterimages.
@@ -255,10 +251,6 @@ class DanceEffects {
       this.age=0;
     }
     const high=levels ? Math.min(1,2.2*(levels[4]+levels[5])/d.reference*5) : 0;
-    const low=levels ? Math.min(1,2.2*Math.hypot(levels[0],.55*levels[1])/d.reference*1.6) : 0;
-    // Smooth the gesture controls so a transient cannot skip a chunk of the recording.
-    this.bass+=(low-this.bass)*(1-Math.exp(-dt*6));
-    this.sparkle+=(high-this.sparkle)*(1-Math.exp(-dt*9));
     const pulse=beat ? d.intensity : 0;
     this.trail=Math.min(1,Math.max(this.trail*Math.exp(-dt*3.6),d.burst,
       .7*pulse,Math.max(0,d.intensity-.48)*.68));
@@ -274,7 +266,6 @@ class DanceCast {
   previous=1;
   morph=0;
   rotation=0;
-  crossing=0;
   leader=1;
   soloBag=new Shuffle();
   leadBag=new Shuffle();
@@ -298,7 +289,7 @@ class DanceCast {
     this.mode=mode;
     this.tileSync=0;
     this.together=0;
-    this.rotation=this.crossing=this.morph=0;
+    this.rotation=this.morph=0;
     this.soloBeats=0;
     if (mode===1 || mode===3 || mode===5) this.shuffleSolo();
     this.morph=0;
@@ -319,7 +310,6 @@ class DanceCast {
     const entered=mode!==this.mode;
     this.enter(mode);
     this.morph=Math.max(0,this.morph-beats);
-    this.crossing=Math.max(0,this.crossing-beats);
     if (mode===1 || mode===3 || mode===5) {
       if (!entered && beat && ++this.soloBeats===16) this.shuffleSolo();
       if(mode===3) {
@@ -329,10 +319,7 @@ class DanceCast {
     } else if (mode===4) {
       const before=this.together;
       this.together=Math.max(0,before-beats);
-      if (before>1 && this.together<=1) {
-        this.rotation=(this.rotation+1)%3;
-        this.crossing=this.together;
-      }
+      if (before>1 && this.together<=1) this.rotation=(this.rotation+1)%3;
       if (drop) {
         if (!this.skipDrop && this.together===0) {
           this.leader=this.leadBag.pick(this.leadBag.first ? -1 : this.leader,3);
