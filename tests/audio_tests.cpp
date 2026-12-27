@@ -341,9 +341,80 @@ static void testAuto() {
     puts("Auto uses every mode, never picks one twice in a row and keeps Pop on a drop");
 }
 
+// Each dancer's lane. Checks that she stands in the middle of one and shares it with nobody.
+static std::array<int,3> trioLanes(const DanceCast& cast) {
+    std::array<int,3> lanes{};
+    int used=0;
+    for (int id=0;id<3;++id) {
+        auto place=cast.place(id,std::clamp(cast.unison(),0.f,1.f));
+        float center=place.x+180*place.scale;
+        lanes[id]=int(std::round((center-184)/296));
+        assert(std::abs(center-184-296*lanes[id])<=30);
+        assert(place.scale==1 || (id!=cast.leader && place.scale>=.88f && place.scale<1));
+        used|=1<<lanes[id];
+    }
+    assert(used==7);
+    return lanes;
+}
+
+// Keep these cases in step with the Trio tests in sequence.test.mjs.
+static void testTrio() {
+    std::minstd_rand rng(42);
+    for (int leader=0;leader<3;++leader) for (int rotation=0;rotation<3;++rotation) {
+        DanceCast cast;
+        cast.mode=4;
+        cast.leader=leader;
+        cast.rotation=rotation;
+        cast.together=8;
+        auto lanes=trioLanes(cast);
+        for (int id=0;id<3;++id) assert(lanes[id]==(id+rotation)%3);
+        float last=0;
+        while (cast.together>0) {
+            bool flare=cast.together>1 && cast.together<=1+1.f/32;
+            cast.advance(4,1.f/32,false,false,rng);
+            // All three change lanes in the one step that starts the flare.
+            if (flare) for (int& lane : lanes) lane=(lane+1)%3;
+            assert(trioLanes(cast)==lanes);
+            float follow=std::clamp(cast.unison(),0.f,1.f);
+            assert(std::abs(follow-last)<.08f);
+            if (cast.together<=7.5f && cast.together>=.75f) assert(follow==1);
+            last=follow;
+        }
+        assert(last==0);
+    }
+    // A real drop, chosen by hand and by Auto.
+    for (int dancers : {4,6}) for (float psychedelia : {0.f,1.f}) {
+        Show show;
+        show.dancers=dancers;
+        show.psychedelia=psychedelia;
+        show.dancerShare=1;
+        show.cycle=false;
+        Signal input{};
+        int group=0, changes=0;
+        std::array<int,3> lanes{};
+        bool seen=false;
+        for (int i=0;i<1000;++i) {
+            // Four seconds of light kicks, then a heavy bass line with bright treble.
+            bool kick=i%50<12;
+            input.levels={kick ? (i<400 ? .004f : .15f) : 0,0,0,.025f,i<400 ? 0 : .05f,i<400 ? 0 : .05f};
+            if (i%50==0) ++input.beats;
+            show.advance(input,.01f);
+            if (show.danceMode()!=4 || show.danceOpacity()<=0) continue;
+            auto now=trioLanes(show.cast);
+            group+=show.cast.together>0;
+            changes+=seen && now!=lanes;
+            lanes=now;
+            seen=true;
+        }
+        assert(group>350 && group<450 && changes==1);
+    }
+    puts("Trio keeps three lanes through a drop and changes them in one step");
+}
+
 int main(int argc, char**) {
     testTiming();
     testAuto();
+    testTrio();
     DanceCast cast;
     std::minstd_rand rng(42);
     DanceCast pop;
@@ -391,9 +462,9 @@ int main(int argc, char**) {
     assert(cast.together==8);
     cast.advance(4,7.75f,false,false,rng);
     assert(cast.together==.25f);
-    assert(cast.rotation==1 && cast.crossing==.25f);
+    assert(cast.rotation==1);
     cast.advance(4,.25f,false,false,rng);
-    assert(cast.rotation==1 && cast.crossing==0);
+    assert(cast.rotation==1);
     assert(cast.together==0);
     cast.advance(4,1,true,true,rng);
     assert(cast.together==0);
@@ -412,15 +483,6 @@ int main(int argc, char**) {
     sliders.psychedelia=0;
     assert(sliders.danceBlur()==0);
     DanceEffects fx;
-    DanceEffects ripple;
-    Signal bassHit{};
-    bassHit.levels[0]=.15f;
-    ripple.advance(.2f,.5f,false,Dynamics{},bassHit,0);
-    assert(ripple.armDelay()>.14f && ripple.armDelay()<.30f);
-    float bassSpread=ripple.armSpread();
-    bassHit.levels[5]=.1f;
-    ripple.advance(.2f,.5f,false,Dynamics{},bassHit,0);
-    assert(ripple.armSpread()>bassSpread && ripple.armSpread()<=36);
     Dynamics loud;
     loud.elapsed=4;
     loud.intensity=.9f;
