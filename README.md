@@ -22,7 +22,7 @@ The web app remembers your adjustments, scene, palette and shuffle choices in th
 
 Luma starts in **Auto** with **Dancers** at 50%. Press **V** or use **Adjustments → Dance mode** to cycle through Solo (bright wash and echo), Mirrors, Pop (palette tiles), Trio (backlight), Stage (reflected spotlights), Haze (fog), Off and Auto. Clicking the mode name turns the dancers off.
 
-On the web, Solo, Trio and Haze fade between colours in the active palette on audible beats. Solo’s echo follows the wash. In silence the fade finishes and the colour holds.
+Solo, Trio and Haze fade between colours in the active palette on audible beats. Solo’s echo follows the wash. In silence the fade finishes and the colour holds.
 
 **Dancers** controls screen time during rhythmic sections. At 0% you see patterns only. The default 50% gives roughly eight beats of dancers and eight of patterns. At 100% the dancers stay on while the beat holds. Moving the slider to a positive value from Off enables Auto. Bass drops can start a fresh phrase. Auto and manual modes both wait for three audible hits and fade out when the music gets quiet or the beat stops. The About portraits hold their poses during these breaks.
 
