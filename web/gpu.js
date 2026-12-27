@@ -19,7 +19,7 @@ async function webGPU(canvas, onFailure) {
   const errors = details.messages.filter(m => m.type === 'error');
   if (errors.length) throw Error(errors.map(m => m.lineNum + ' ' + m.message).join('\n'));
 
-  const floats = new Float32Array(112);
+  const floats = new Float32Array(116);
   const ids = new Uint32Array(floats.buffer,48,4);
   const sampler = device.createSampler({minFilter: 'linear', magFilter: 'linear'});
   const one = {srcFactor:'one', dstFactor:'one', operation:'add'};
@@ -95,6 +95,7 @@ async function webGPU(canvas, onFailure) {
     const danceMode=show.danceOpacity>0 ? show.danceMode : 0;
     floats.set([d.intensity,burst,d.dropAge,danceMode,show.danceOpacity,
                 show.danceBlur,show.cast.tileScale,show.cast.ripple],104);
+    floats.set(show.danceLight,112);
     if (danceMode) device.queue.copyExternalImageToTexture(
       {source:pose(show,w/h)},{texture:figure,premultipliedAlpha:true},[960,540]);
     const encoder = device.createCommandEncoder();

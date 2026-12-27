@@ -28,6 +28,7 @@ dialog p{margin:0 0 14px;color:#d0cfe4;font-size:14px;line-height:1.5}
 #accept:hover{background:white}
 #about .byline{margin:4px 0 18px;font-size:16px}
 #about strong,#about b{color:var(--accent)}
+#about .byline a{color:inherit}
 .performances{margin:14px 0;display:grid;gap:6px}
 .performances a{display:flex;align-items:center;gap:16px;padding:6px 10px 6px 6px;border-radius:13px;background:#ffffff08;text-decoration:none;color:inherit;font-weight:600}
 .performances a:hover{background:#ffffff16}

@@ -311,6 +311,60 @@ test('Solo, Pop and Haze shuffle the cast without repeating or switching mid-phr
   assert.notEqual(show.cast.solo,previous);
 });
 
+test('Dancer light fades on audible beats, ignores retriggers and holds in silence',()=>{
+  const show=new Sequence(16,colors);
+  show.cycle=false;
+  const hit=[.1,0,0,0,0,0], quiet=[0,0,0,0,0,0];
+  const light=()=>Array.from(show.danceLight);
+  const stop=i=>Array.from(colors[0][i]);
+  show.advance(1,true,quiet);
+  show.advance(1,false,hit);
+  assert.deepEqual(light(),stop(2));
+  show.advance(.01,true,hit);
+  assert.deepEqual(light(),stop(2));
+  show.advance(.4,true,hit);
+  assert.deepEqual(light(),stop(2).map((v,i)=>(v+stop(3)[i])/2));
+  show.advance(.4,false);
+  assert.deepEqual(light(),stop(3));
+  show.advance(5,false,quiet);
+  assert.deepEqual(light(),stop(3));
+  show.advance(.1,true,hit);
+  show.advance(.8,false);
+  assert.deepEqual(light(),stop(4));
+});
+
+test('A palette change during a beat fade moves both endpoints',()=>{
+  const show=new Sequence(16,colors);
+  show.advance(.01,true,[.1,0,0,0,0,0]);
+  show.changePalette(5,.8);
+  show.advance(.4,false);
+  for(let i=0;i<3;i++) {
+    assert.equal(show.danceLight[i],(show.colors[2][i]+show.colors[3][i])/2);
+  }
+  show.advance(.4,false);
+  assert.deepEqual(show.danceLight,colors[5][3]);
+});
+
+test('Solo, Trio and Haze washes follow palette changes even while paused',()=>{
+  const draw=runInNewContext(source('dance.js')+'\ndrawDancers');
+  const show=new Sequence(16,colors);
+  show.paused=true;
+  show.mirror={current:0};
+  const gradient=()=>({stops:[],addColorStop(t,color){this.stops.push(color);}});
+  const ctx={save(){},restore(){},translate(){},beginPath(){},rect(){},clip(){},fillRect(){},drawImage(){},
+    createLinearGradient:gradient,createRadialGradient:gradient};
+  for(const mode of [1,4,6]) {
+    show.dancers=mode;
+    const washes=new Set();
+    for(let i=0;i<colors.length;i++) {
+      show.changePalette(i,1);
+      draw(ctx,{},show,960,540);
+      washes.add(ctx.fillStyle.stops.join());
+    }
+    assert.equal(washes.size,colors.length);
+  }
+});
+
 test('Pop doubles both grid dimensions on beats and returns to the base grid',()=>{
   const draw=runInNewContext(source('dance.js')+'\ndrawDancers');
   const show=new Sequence(16,colors);
@@ -596,6 +650,9 @@ test('Bass stretches the delay and treble adds spread with a smooth release',()=
 const warningText='Luma shows flashing lights and patterns that may trigger seizures in people with photosensitive epilepsy. '+
   'If you feel unwell, stop and seek medical advice.';
 
+const sliderMarkup=()=>[...source('index.html')
+  .matchAll(/type="range" id="(?<id>\w+)" min="0" max="(?<max>\d+)" value="(?<value>\d+)"/g)].map(match=>match.groups);
+
 // Runs the real app against a stub page. Without navigator.gpu it takes the Canvas 2D path.
 async function startApp({saved={},hash='',storage}={}) {
   const elements=new Map(), listeners={}, frames=[], played=[];
@@ -608,20 +665,25 @@ async function startApp({saved={},hash='',storage}={}) {
     close(){this.open=false;this.onclose?.();}
   });
   const $=selector=>elements.get(selector) || elements.set(selector,element()).get(selector);
+  const sliders=sliderMarkup().map(({id,max,value})=>
+    Object.assign($('#'+id),{id,max,value,previousElementSibling:{}}));
   const location={hash,href:'http://localhost/'+hash};
   const page={
-    document:{querySelector:$,querySelectorAll:()=>[],createElement:element,addEventListener:listen,body:element()},
+    document:{querySelector:$,querySelectorAll:selector=>selector==='input[type=range]' ? sliders : [],
+      createElement:element,addEventListener:listen,body:element()},
     window:{addEventListener:listen},navigator:{},console:{warn(){}},location,
     history:{replaceState(){location.hash='';}},setTimeout(){},clearTimeout(){},
     requestAnimationFrame:fn=>frames.push(fn),
-    localStorage:storage || {getItem:key=>saved[key] ?? null,setItem(key,value){saved[key]=value;}}
+    localStorage:storage || {getItem:key=>saved[key] ?? null,setItem(key,value){saved[key]=value;},
+      removeItem(key){delete saved[key];}}
   };
   const scripts=[...source('index.html').matchAll(/<script src="([\w-]+\.js)">/g)].map(match=>source(match[1]));
-  const {show,sound}=runInNewContext(scripts.join('\n')+'\n;({show,sound})',page);
+  const {show,sound,...app}=runInNewContext(scripts.join('\n')+
+    '\n;({show,sound,sliders,settings,scene,palette,shuffle,chooseMirror,setDanceMode})',page);
   sound.play=async file=>{played.push(file);};
   const settle=()=>new Promise(resolve=>setImmediate(resolve));
   await settle();
-  return {$,show,frames,played,saved,settle,
+  return {...app,$,show,frames,played,saved,settle,
     fire(type,event={}) {
       for(const fn of listeners[type]) fn({preventDefault(){},target:{matches:()=>false,closest:()=>null},...event});
     }};
@@ -691,4 +753,116 @@ test('The warning, About and README share the same text',()=>{
     assert.ok(dialog?.includes(warningText),id);
   }
   assert.ok(source('../README.md').includes(warningText));
+});
+
+// Copies values out of the page's context so that deepEqual can compare them.
+const plain=value=>JSON.parse(JSON.stringify(value));
+// What the viewer sees: the picture and the controls.
+function look({$,show,sliders}) {
+  return plain({
+    sliders:sliders.map(el=>[el.id,Number(el.value),show[el.id],el.previousElementSibling.value]),
+    scene:[show.scene,$('#scene span').textContent,show.weights],
+    palette:[show.colorMode,show.palette,$('#palettes h2').textContent,show.colors],
+    dance:[show.dancers,$('#dance').textContent],
+    mirror:[show.mirror.mode,show.mirror.current,show.mirror.blend,$('#mirror').textContent],
+    shuffle:[show.cycle,show.interval,$('#cycle').checked],
+    paused:show.paused
+  });
+}
+const settingsIn=saved=>JSON.parse(saved['luma.settings']);
+const stored=values=>({'luma.settings':JSON.stringify({version:1,...values})});
+const custom={sensitivity:150,motion:40,glow:0,psychedelia:0,dancerShare:80,
+  dance:'Pop',mirror:'Lotus',scene:'Galaxy',palette:'Ember',shuffle:false,beats:32};
+
+test('The first visit starts with the defaults and saves nothing',async()=>{
+  const app=await startApp();
+  assert.deepEqual(look(app),{
+    sliders:[['sensitivity',100,1,'100%'],['motion',100,1,'100%'],['glow',100,1,'100%'],
+      ['psychedelia',100,1,'100%'],['dancerShare',50,.5,'50%']],
+    scene:[0,'Silk',[1,...Array(15).fill(0)]],
+    palette:['mood',1,'Color palette · Tidal',plain(colors[1])],
+    dance:[7,'Auto'],mirror:[0,6,1,'Auto'],shuffle:[true,8,true],paused:false
+  });
+  const {defaults,limits}=app.settings.constructor;
+  for(const {id,max,value} of sliderMarkup()) assert.deepEqual([limits[id],defaults[id]],[+max,+value]);
+  app.fire('pagehide');
+  assert.deepEqual(app.saved,{});
+});
+
+test('Every setting comes back after a reload, in the picture and in its control',async()=>{
+  const app=await startApp();
+  app.scene(6);
+  app.palette(2);
+  app.setDanceMode(3);
+  app.chooseMirror(4);
+  app.shuffle(false,32);
+  for(const el of app.sliders) { el.value=String(custom[el.id]); el.oninput({}); }
+  assert.deepEqual(app.saved,{}); // The save waits for the last change.
+  app.fire('pagehide');
+  assert.deepEqual(settingsIn(app.saved),{version:1,...custom});
+
+  const later=await startApp({saved:app.saved});
+  assert.deepEqual(look(later),{
+    sliders:[['sensitivity',150,1.5,'150%'],['motion',40,.4,'40%'],['glow',0,0,'0%'],
+      ['psychedelia',0,0,'0%'],['dancerShare',80,.8,'80%']],
+    scene:[6,'Galaxy',Array.from({length:16},(_,i)=>+(i===6))],
+    palette:['manual',2,'Color palette · Ember',plain(colors[2])],
+    dance:[3,'Pop'],mirror:[4,5,1,'Lotus'],shuffle:[false,32,false],paused:false
+  });
+  assert.equal(later.played.length,0);
+  for(const [index,name,mode] of [[-1,'Shuffle','shuffle'],[-2,'Follow music','mood']]) {
+    later.palette(index);
+    later.fire('pagehide');
+    assert.equal(settingsIn(later.saved).palette,name);
+    assert.equal((await startApp({saved:later.saved})).show.colorMode,mode);
+  }
+});
+
+test('Only a scene that was chosen or held is saved, not one that shuffle picked',async()=>{
+  const app=await startApp();
+  app.scene(3);
+  app.show.transition(8,app.show.palette);
+  app.fire('pagehide');
+  assert.equal(settingsIn(app.saved).scene,'Terrain');
+  app.shuffle(false);
+  app.fire('pagehide');
+  assert.equal(settingsIn(app.saved).scene,'Aurora');
+});
+
+test('Reset restores the defaults now and after a reload',async()=>{
+  const first=look(await startApp());
+  const app=await startApp({saved:{...stored(custom),'luma-warning-accepted':'yes'}});
+  app.scene(2); // This save is still waiting and must not come back.
+  app.show.paused=true; // Skips the fade.
+  app.$('#reset').onclick();
+  app.show.paused=false;
+  assert.deepEqual(look(app),first);
+  app.fire('pagehide');
+  assert.deepEqual(app.saved,{'luma-warning-accepted':'yes'});
+  assert.deepEqual(look(await startApp({saved:app.saved})),first);
+});
+
+test('Damaged, outdated and incomplete data fall back to the defaults',async()=>{
+  const first=look(await startApp());
+  for(const text of ['','{','null','7','"x"','[]','{}',JSON.stringify(custom),JSON.stringify({...custom,version:0})])
+    assert.deepEqual(look(await startApp({saved:{'luma.settings':text}})),first,text);
+  const wrong={sensitivity:'150',motion:201,glow:-1,psychedelia:1.5,dancerShare:101,dance:3,mirror:'Top / bottom',
+    scene:'toString',palette:null,shuffle:'no',beats:12,extra:1};
+  assert.deepEqual(look(await startApp({saved:stored(wrong)})),first);
+  const {settings}=await startApp({saved:stored({...wrong,scene:'Hive',glow:20})});
+  assert.deepEqual(plain(settings.values),{...plain(settings.constructor.defaults),scene:'Hive',glow:20});
+});
+
+test('With blocked or full storage the settings still work until the page closes',async()=>{
+  const fail=()=>{throw Error('Access denied');};
+  const first=look(await startApp());
+  for(const getItem of [fail,()=>null]) {
+    const app=await startApp({storage:{getItem,setItem:fail,removeItem:fail}});
+    assert.deepEqual(look(app),first);
+    app.scene(6);
+    app.fire('pagehide');
+    assert.equal(app.show.scene,6);
+    app.$('#reset').onclick();
+    assert.equal(app.show.scene,0);
+  }
 });

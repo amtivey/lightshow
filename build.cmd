@@ -19,7 +19,7 @@ if /i "%1"=="shaders" exit /b 0
 if /i "%1"=="render" goto render
 if /i "%1"=="preview" goto preview
 rc /nologo /fo build\luma.res src\luma.rc || exit /b 1
-cl %CXX% src\*.cpp build\luma.res /FeLuma.exe /link /subsystem:windows user32.lib ole32.lib d3d11.lib dxgi.lib d2d1.lib dwrite.lib dwmapi.lib windowscodecs.lib shell32.lib uuid.lib || exit /b 1
+cl %CXX% src\*.cpp build\luma.res /FeLuma.exe /link /subsystem:windows user32.lib ole32.lib d3d11.lib dxgi.lib d2d1.lib dwrite.lib dwmapi.lib windowscodecs.lib shell32.lib uuid.lib advapi32.lib || exit /b 1
 exit /b 0
 :tests
 cl %CXX% tests\audio_tests.cpp src\audio.cpp src\analysis.cpp /Febuild\audio_tests.exe /link ole32.lib uuid.lib || exit /b 1

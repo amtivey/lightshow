@@ -64,7 +64,9 @@ static int run() {
     // A rainbow overlay can hide a correct palette in the constant buffer.
     show.paused = true;
     show.mirror.select(5,true);
-    for (int id : {tidal,ember}) {
+    // Solo, Trio and Haze must not cover it with a colour of their own either.
+    for (int mode : {0,1,4,6}) for (int id : {tidal,ember}) {
+        show.dancers=mode;
         show.setPalette(id);
         gfx.render(show);
         gfx.readPixels([id](BYTE* pixels, UINT pitch, UINT w, UINT h) {
@@ -77,6 +79,7 @@ static int run() {
             assert(id==tidal ? green>red*1.2 : red>green*1.2);
         });
     }
+    show.dancers=0;
     puts("Tidal and Ember retain their dominant colors after post-processing");
     show.setPalette(tidal);
     show.setPalette(followMusic);
@@ -114,17 +117,36 @@ static int run() {
     assert(ui.at(57,335).action == Action::pause);
     assert(ui.at(450,335).action == Action::fullscreen);
     assert(ui.at(65,34).action == Action::about);
+    // The app scales the controls to fit, so this is the smallest layout.
+    gfx.resize(510,574);
     ui.menu = Action::about;
     gfx.render(show);
     ui.draw(gfx.overlay(),show,{},false,false,1);
     for (int i=0;i<3;i++) {
-        auto hit=ui.at(210,189+64.f*i);
+        auto hit=ui.at(210,305+64.f*i);
         assert(hit.action==Action::footage && hit.index==i);
     }
-    assert(ui.at(442,63).action==Action::about);
+    assert(ui.at(442,96).action==Action::about);
     gfx.save(L"build\\about-native.png");
+    ui.menu = Action::none;
+    ui.warning = true;
+    gfx.render(show);
+    ui.draw(gfx.overlay(),show,{},false,false,1);
+    assert(ui.at(130,342).action == Action::accept);
+    assert(ui.at(484,26).action == Action::close);
+    assert(ui.at(57,509).action == Action::none);
+    assert(ui.at(65,34).action == Action::none);
+    gfx.readPixels([](BYTE* pixels, UINT pitch, UINT w, UINT h) {
+        for (UINT y=h-60; y<h; ++y) for (UINT x=0; x<w; ++x) {
+            const BYTE* bgra = pixels+y*pitch+x*4;
+            assert(bgra[0]==0x14 && bgra[1]==0x0b && bgra[2]==0x0b);
+        }
+    });
+    gfx.save(L"build\\warning.png");
+    puts("The warning hides the visuals and controls");
+    ui.warning = false;
     ui.draw(gfx.overlay(),show,{},true,false,0);
-    assert(ui.at(57,335).action == Action::none);
+    assert(ui.at(57,509).action == Action::none);
     puts("Compact viewport, device scrolling and hidden controls passed");
     return 0;
 }

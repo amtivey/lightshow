@@ -18,7 +18,11 @@ Both versions default to **Follow music**. They estimate mood from sustained ene
 
 Press **S** for settings, **F** for fullscreen and **A** to toggle automatic scene changes. Run `node web.mjs --pack` to generate a standalone `Luma.html`.
 
-Luma starts in **Auto** with **Dancers** at 50%. Reset restores both defaults. Press **V** or use **Adjustments → Dance mode** to cycle through Solo (yellow echo), Mirrors, Pop (palette tiles), Trio (red backlight), Stage (reflected spotlights), Haze (blue fog), Off and Auto. Clicking the mode name turns the dancers off.
+The web app remembers your adjustments, scene, palette and shuffle choices in this browser. **Adjustments → Reset** clears them and restores the defaults. Sound sources and playback are never saved. If the browser blocks storage, the app starts with the defaults every time.
+
+Luma starts in **Auto** with **Dancers** at 50%. Press **V** or use **Adjustments → Dance mode** to cycle through Solo (bright wash and echo), Mirrors, Pop (palette tiles), Trio (backlight), Stage (reflected spotlights), Haze (fog), Off and Auto. Clicking the mode name turns the dancers off.
+
+Solo, Trio and Haze fade between colours in the active palette on audible beats. Solo’s echo follows the wash. In silence the fade finishes and the colour holds.
 
 **Dancers** controls screen time during rhythmic sections. At 0% you see patterns only. The default 50% gives roughly eight beats of dancers and eight of patterns. At 100% the dancers stay on while the beat holds. Moving the slider to a positive value from Off enables Auto. Bass drops can start a fresh phrase. Auto and manual modes both wait for three audible hits and fade out when the music gets quiet or the beat stops. The About portraits hold their poses during these breaks.
 
@@ -44,9 +48,26 @@ To regenerate the contours, install Python with `mediapipe opencv-contrib-python
 
 Install Visual Studio with the Desktop development with C++ workload and Windows SDK. Run `build.cmd`, then launch `Luma.exe`. The native version uses Direct3D 11 and WASAPI loopback to follow playback on the selected output devices.
 
+## Publishing
+
+Send all work PRs to `dev`, the default branch, for human testing. `main` is live at [virtualarenas.com/lightshow](https://virtualarenas.com/lightshow/). Only Mat merges `dev` into `main`, with a merge commit, never a squash. See [hosting](docs/hosting.md) for setup and rollback.
+
 ## Check a change
 
-- `node --test tests/sequence.test.mjs` checks the web timing, dynamics and shuffle logic.
+- `node --test tests/sequence.test.mjs` checks the web timing, dynamics, shuffle logic and saved settings.
+- `bash tests/dev-page.sh` checks the job that puts `dev` online for testing. See [hosting](docs/hosting.md).
 - `build.cmd test` checks native audio analysis and sequencing.
 - `build.cmd render` renders test frames offscreen.
 - `build.cmd preview` uses FFmpeg to generate a 16-second video in `build/Preview.mp4` and checks the response to the synthesized score.
+
+## Licence
+
+Luma is released under the [MIT License](LICENSE), © 2026 Mat Tivey. This includes the demo track, `web/demo.mp3`, which is the score synthesized by `tests/preview.cpp`.
+
+The MIT licence does **not** cover the dancer outlines and movement data traced from the three Pexels clips credited under [Dance footage](#dance-footage). They stay under the [Pexels licence](https://www.pexels.com/license/). These are the files:
+
+- `web/pose.js`
+- `web/window.js`
+- `web/steps.js`
+
+`Luma.html` and `Luma.exe` contain copies of this data, which stay under the Pexels licence too.

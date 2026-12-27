@@ -10,6 +10,7 @@ cbuffer Frame : register(b0) {
     float psychedelia, oldMirror, newMirror, blend;
     float intensity, burst, dropAge, dancers;
     float danceOpacity, danceBlur, tileScale, ripple;
+    float4 danceLight;
 };
 
 static const float tau = 6.28318530718;
@@ -467,14 +468,14 @@ float3 dancersAt(float2 uv, float3 base, float mirror) {
         base = float3(1,1,1)*spotlight*(1.7+intensity+min(gray,2.)*.28)*exp(-reflection*17);
     }
     if (dancers == 4) {
-        float red = .32+.65*exp(-dot(q,q)*3)+.22*sin(q.x*5+q.y*7+t);
-        base = (base*.16+float3(1,.001,.076)*red)*(.55+.65*intensity);
+        float backlight = .5+.65*exp(-dot(q,q)*3)+.22*sin(q.x*5+q.y*7+t);
+        base = (base*.16+danceLight.rgb*backlight)*(.55+.65*intensity);
     }
     if (dancers == 6) {
         float2 cloud = q*5+float2(.17*t,.31*t);
         float noise = mist(cloud)+.54*mist(cloud*2.2)+.29*mist(cloud*5)+.16*mist(cloud*11);
-        float fog = exp(-dot(q,q)*11)*noise*noise*(.48+intensity+.27*kick);
-        base = float3(.001,.53,1.24)*fog+float3(.1,.13,.16)*fog*fog+base*.043;
+        float fog = exp(-dot(q,q)*8)*(.38+noise*noise*(.48+intensity+.27*kick));
+        base = danceLight.rgb*fog+colors[4].rgb*.16*fog*fog+base*.043;
     }
     if (dancers==3) local=(clamp(local,.009,.991)+tileOffset)*tileSize;
     float3 mask = figure.SampleLevel(linearClamp,local,0.0).rgb;
@@ -489,9 +490,9 @@ float3 dancersAt(float2 uv, float3 base, float mirror) {
     }
     float3 ink = float3(.023,.019,.022);
     if (dancers == 1) {
-        float3 wash = lerp(float3(.96,1,.82),float3(.81,1,.044),saturate(uv.y*.68+uv.x*.43));
+        float3 wash = lerp(colors[4].rgb,danceLight.rgb,saturate(uv.y*.68+uv.x*.43));
         base = base*.26 + wash*(.89+intensity*.42);
-        base = lerp(base,float3(.91,1.06,.035),mask.y);
+        base = lerp(base,danceLight.rgb*.36,mask.y);
     } else if (dancers == 3) {
         ink = tint*(.49+.91*intensity);
     } else {
