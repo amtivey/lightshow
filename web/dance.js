@@ -50,8 +50,6 @@ function dancerMask(canvasOnly=false) {
     const ease=v=>smooth(Math.min(1,Math.max(0,v)));
     const follow=mode===3 ? ease(cast.tileSync) : ease(Math.min((8-cast.together)/.45,cast.together/.72));
     const leader=mode===3 ? cast.solo : cast.leader;
-    const overlap=strength>0 && cast.together<=7 && cast.together>1;
-    const fan=overlap ? 1 : 0;
     function draw(clip,x,y,scale,lag,layer,alpha,id=-1,slot=0) {
       ctx.save();
       if(mode===3) {
@@ -76,7 +74,7 @@ function dancerMask(canvasOnly=false) {
           silhouette(ctx,clip,beat,amount*wave);
         }
         ctx.globalAlpha=alpha*follow;
-        unison(ctx,id,clip,leader,beat,amount*wave*6,follow,fan,fx);
+        unison(ctx,id,clip,leader,beat,amount*wave*6,follow);
       } else if ((mode===3 || id<0) && cast.morph>0 && strength>0) {
         const from=mode===3 ? cast.tileDancer(slot,true) : cast.previous;
         morphPose(ctx,clips[from],clip,beat,smooth(1-cast.morph/.42));
@@ -99,23 +97,19 @@ function dancerMask(canvasOnly=false) {
       } else if (mode===4) {
         for (let id=0;id<3;id++) {
           const lane=(id+cast.rotation)%3;
-          const back=strength>0 ? 0 : Math.min(1,cast.crossing+(cast.crossing>0 ? lag : 0));
-          const travel=smooth(back);
-          const position=lane+(((lane+2)%3)-lane)*travel;
-          const depth=4*travel*(1-travel);
           const shrink=id===cast.leader ? 0 : id===2 ? .12 : .05;
-          const scale=1-(1-fan)*(follow*shrink+depth*(lane===0 ? .22 : .06));
+          const scale=1-follow*shrink;
           // Leave room for fully extended wrists at the edges of the mask.
-          const laneX=184+296*position;
+          const laneX=184+296*lane;
           const center=id===2 ? Math.max(212,Math.min(746,laneX)) : id===0 ? Math.max(208,laneX) : laneX;
-          const foot=id===0 ? 508 : 514, leadFoot=cast.leader===0 ? 508 : 514;
-          draw(clips[id],(overlap ? 480 : center)-180*scale,514-(overlap ? leadFoot : foot)*scale,scale,lag,layer,alpha,id);
+          const foot=id===0 ? 508 : 514;
+          draw(clips[id],center-180*scale,514-foot*scale,scale,lag,layer,alpha,id);
         }
       } else {
         draw(frames,x,y,zoom,lag,layer,alpha);
       }
     }
-    // An inward wave crosses the cut. Only the light travels between lanes.
+    // Only the light travels between lanes. The dancers never do.
     if (mode===4 && strength>0) {
       ctx.save();
       ctx.strokeStyle=canvasOnly ? '#79ecff' : '#00f';

@@ -103,23 +103,10 @@ function recordedPose(id,beat) {
   return a.map((v,j)=>v+(b[j]-v)*(t-i));
 }
 
-function unison(ctx,id,clip,leader,beat,variation,follow=1,fan=0,fx) {
+function unison(ctx,id,clip,leader,beat,variation,follow=1) {
   const {joints,body,arms,legs}=rigs[id]??=makeRig(id,clip);
   const own=recordedPose(id,beat);
   const pose=recordedPose(leader,beat).map((v,j)=>own[j]+follow*(v-own[j]));
-  if(fan) {
-    // Delay only the arms. Keep both pairs pinned to the current shoulders.
-    const order=(id+3-leader)%3;
-    const delayed=recordedPose(leader,beat-order*fx.armDelay);
-    for(let j=4;j<8;j+=2) {
-      // Rotate the whole limb away from the head or hip without changing elbow flexion.
-      const axis=(delayed[j]+delayed[j+1])*.5;
-      const bias=Math.sign(axis)*Math.max(0,Math.abs(axis)-40)*.76;
-      const arc=(order===1 ? -fx.armSpread : fx.armSpread)-bias;
-      pose[j]=delayed[j]+arc;
-      pose[j+1]=delayed[j+1]+arc;
-    }
-  }
   const [shift,dip,lean,roll]=pose;
   const smooth=v=>{v=Math.min(1,Math.max(0,v));return v*v*(3-2*v);};
   const hipX=(joints[3][0]+joints[9][0])/2;
@@ -155,9 +142,7 @@ function unison(ctx,id,clip,leader,beat,variation,follow=1,fan=0,fx) {
       return leg ? mix(torso(p),v,smooth((p[1]-320)/34)) : v;
     });
   }
-  const opacity=ctx.globalAlpha;
-  ctx.globalAlpha=opacity*(1-fan);
-  if(fan<1) fill(body,torso);
+  fill(body,torso);
   for(let side=0;side<2;side++) {
     const [s,e,w,h,k,f]=joints.slice(6*side);
     const sign=2*side-1, lift=pose[8+side];
@@ -166,18 +151,13 @@ function unison(ctx,id,clip,leader,beat,variation,follow=1,fan=0,fx) {
       return [start[0]+sign*length*Math.cos(angle),start[1]+length*Math.sin(angle)];
     }
     const start=torso(s);
-    start[0]+=fan*(pose[14]+sign*12-start[0]);
-    start[1]+=fan*(pose[15]-start[1]);
     const elbow=reach(start,s,e,pose[4+2*side]);
-    ctx.globalAlpha=opacity;
     limb(arms[side],s,e,w,start,elbow,reach(elbow,e,w,pose[5+2*side]),false);
     ctx.beginPath();
     ctx.arc(...start,12,0,Math.PI*2);
     ctx.fill();
-    ctx.globalAlpha=opacity*(1-fan);
-    if(fan<1) limb(legs[side],h,k,f,torso(h),
+    limb(legs[side],h,k,f,torso(h),
       [180+pose[10+side],k[1]+dip*.53-lift*.57],
       [180+pose[12+side],f[1]-lift],true);
   }
-  ctx.globalAlpha=opacity;
 }
