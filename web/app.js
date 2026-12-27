@@ -99,6 +99,28 @@ window.addEventListener('hashchange',()=>{
   else if(about.open) about.close();
 });
 
+const meta = name => $('meta[name="'+name+'"]')?.content;
+const updates = new Updates(meta('app-version') && meta('app-build'),() => {
+  const {latest,offered} = updates;
+  $('#newer').hidden = !latest;
+  if (latest) $('#newer span').textContent = 'Version '+latest.version+' ('+latest.build+') is available';
+  $('#update').hidden = !offered;
+  if (offered) wake();
+});
+$('#refresh').onclick = $('#refreshAbout').onclick = () => {
+  updates.answer();
+  location.reload();
+};
+$('#later').onclick = () => updates.answer();
+if (updates.stamped) {
+  $('#version').textContent = 'Version '+meta('app-version')+' ('+updates.build+')';
+  started.then(() => {
+    updates.check();
+    setInterval(() => updates.check(),15*60*1000);
+    document.addEventListener('visibilitychange',() => updates.check());
+  });
+}
+
 const tick = '<svg class="tick"><use href="#check"/></svg>';
 function choices(target,names,icon,select) {
   names.forEach((name,i) => {
