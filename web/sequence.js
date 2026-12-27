@@ -185,9 +185,10 @@ class DanceDirector {
   opacity=0;
   groove=0;
   peak=0;
+  last=0;
   pendingDrop=0;
 
-  advance(dt,period,d,active,dancerShare=0.5,selection=7) {
+  advance(dt,period,d,active,dancerShare=0.5,selection=6) {
     const beats=dt/period;
     this.pendingDrop=d.elapsed>0 && d.dropAge===0 ? 1.5 : Math.max(0,this.pendingDrop-dt);
     const drop=active && this.pendingDrop>0;
@@ -205,10 +206,14 @@ class DanceDirector {
     const restart=this.phase>=cycle || (drop && dancerShare>=.5);
     if(restart) this.phase=0;
     if(this.phase<duration) {
-      if(selection!==7) this.mode=selection;
-      else if(drop && this.mode!==3) this.mode=[4,3,4,5,4,2,4,5][this.peak++%8];
-      else if(!this.mode || (restart && !drop))
-        this.mode=(d.intensity<.48 ? [6,5,1,6,5,1] : [2,3,6,2,1,6])[this.groove++%6];
+      if(selection!==6) this.mode=selection;
+      else if(drop ? this.mode!==3 : !this.mode || restart) {
+        const modes=drop ? [4,3,4,2] : d.intensity<.48 ? [5,1] : [2,3,5,2,1,5];
+        // Skip the last pick so that no mode comes up twice in a row.
+        do this.mode=modes[(drop ? this.peak++ : this.groove++)%modes.length];
+        while(this.mode===this.last);
+        this.last=this.mode;
+      }
       this.opacity=Math.min(1,this.opacity+beats*(drop ? 5 : 1.5));
     } else {
       this.opacity=Math.max(0,this.opacity-beats*1.5);
@@ -295,7 +300,7 @@ class DanceCast {
     this.together=0;
     this.rotation=this.crossing=this.morph=0;
     this.soloBeats=0;
-    if (mode===1 || mode===3 || mode===6) this.shuffleSolo();
+    if (mode===1 || mode===3 || mode===5) this.shuffleSolo();
     this.morph=0;
   }
 
@@ -315,13 +320,13 @@ class DanceCast {
     this.enter(mode);
     this.morph=Math.max(0,this.morph-beats);
     this.crossing=Math.max(0,this.crossing-beats);
-    if (mode===1 || mode===3 || mode===6) {
+    if (mode===1 || mode===3 || mode===5) {
       if (!entered && beat && ++this.soloBeats===16) this.shuffleSolo();
       if(mode===3) {
         this.tileSync=drop ? 3 : Math.max(0,this.tileSync-beats);
         if(this.tileSync>0) this.morph=0;
       }
-    } else if (mode===4 || mode===5) {
+    } else if (mode===4) {
       const before=this.together;
       this.together=Math.max(0,before-beats);
       if (before>1 && this.together<=1) {
@@ -359,7 +364,7 @@ class Sequence {
   interval = 8;
   cycle = true;
   period = .5;
-  dancers = 7; // Auto
+  dancers = 6; // Auto
   dancerShare = .5;
   rhythm = new DanceRhythm();
   director = new DanceDirector();
@@ -377,7 +382,7 @@ class Sequence {
     for(let i=0;i<3;i++) this.lightMix[i]=from[i]*(1-t)+to[i]*t;
     return this.lightMix;
   }
-  get danceMode() { return this.dancers===7 ? this.director.mode : this.dancers; }
+  get danceMode() { return this.dancers===6 ? this.director.mode : this.dancers; }
   get danceOpacity() { return this.dancers && this.dancerShare>0 ? this.director.opacity : 0; }
   danceBeat = 0;
   danceRate = 2;

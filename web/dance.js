@@ -96,7 +96,7 @@ function dancerMask(canvasOnly=false) {
           const id=cast.tileDancer(slot);
           draw(clips[id],x,y,zoom,lag,layer,alpha,id,slot);
         }
-      } else if (mode===4 || mode===5) {
+      } else if (mode===4) {
         for (let id=0;id<3;id++) {
           const lane=(id+cast.rotation)%3;
           const back=strength>0 ? 0 : Math.min(1,cast.crossing+(cast.crossing>0 ? lag : 0));
@@ -116,7 +116,7 @@ function dancerMask(canvasOnly=false) {
       }
     }
     // An inward wave crosses the cut. Only the light travels between lanes.
-    if ((mode===4 || mode===5) && strength>0) {
+    if (mode===4 && strength>0) {
       ctx.save();
       ctx.strokeStyle=canvasOnly ? '#79ecff' : '#00f';
       for(let i=0;i<3;i++) {
@@ -187,13 +187,13 @@ function rippleSlot(x,y,cols,rows,direction) {
 }
 
 function drawDancers(ctx,mask,show,w,h) {
-  const pop=show.danceMode===3, mirror=show.danceMode===2, stage=show.danceMode===5;
+  const pop=show.danceMode===3, mirror=show.danceMode===2;
   const mode=show.mirror.current;
   const cols=pop ? Math.max(1,Math.min(8,Math.round(1.55*w/h)))*show.cast.tileScale :
     mirror && (mode===1 || mode===3) ? 2 : 1;
   const rows=pop ? 2*show.cast.tileScale : (mirror && mode===3) ? 2 : 1;
   const cw=w/cols, ch=h/rows;
-  const size=((show.danceMode===4 || show.danceMode===5) ? Math.min(ch,cw/1.78) : Math.min(ch,cw/.80))*(stage ? .78 : 1);
+  const size=Math.min(ch,cw/(show.danceMode===4 ? 1.78 : .80));
   const colors=show.colors.map(c=>'rgb('+c.map(x=>Math.round(255*Math.sqrt(x))).join(',')+')');
   ctx.save();
   ctx.globalCompositeOperation='source-over';
@@ -220,7 +220,7 @@ function drawDancers(ctx,mask,show,w,h) {
     ctx.clip();
     const i=x+3*y;
     if (pop && i%2) ctx.scale(-1,1);
-    if (show.danceMode===6) {
+    if (show.danceMode===5) {
       const light=show.danceLight;
       const fog=ctx.createRadialGradient(0,0,0,0,0,ch*.65);
       fog.addColorStop(0,danceColor(light));
@@ -236,36 +236,18 @@ function drawDancers(ctx,mask,show,w,h) {
         wash.addColorStop(0,show.danceMode===1 ? colors[4] : danceColor(light,.45));
         wash.addColorStop(1,danceColor(light));
       } else {
-        wash.addColorStop(0,pop ? colors[i%5] : stage ? '#000' : '#efeeda');
-        wash.addColorStop(1,pop ? colors[(i+2)%5] : stage ? '#000' : '#d5e628');
+        wash.addColorStop(0,pop ? colors[i%5] : '#efeeda');
+        wash.addColorStop(1,pop ? colors[(i+2)%5] : '#d5e628');
       }
       ctx.globalAlpha=show.danceOpacity*(mirror ? .18 : .72);
       ctx.fillStyle=wash;
       ctx.fillRect(-cw/2,-ch/2,cw,ch);
     }
     ctx.globalAlpha=show.danceOpacity;
-    if (stage) {
-      for (const pos of [-1,0,1]) {
-        ctx.save();
-        ctx.translate(pos*size*288/540,size*.14);
-        ctx.scale(.47,1);
-        const beam=ctx.createRadialGradient(0,0,0,0,0,size*.56);
-        beam.addColorStop(0,'white');
-        beam.addColorStop(1,'transparent');
-        ctx.fillStyle=beam;
-        ctx.fillRect(-size,-size,size*2,size*2);
-        ctx.restore();
-      }
-    }
     if(pop) {
       const slot=rippleSlot(x,y,cols,rows,show.cast.ripple);
       ctx.drawImage(mask,slot%3*320,Math.floor(slot/3)*270,320,270,-size*8/9,-size/2,size*16/9,size);
     } else ctx.drawImage(mask,-size*8/9,-size/2,size*16/9,size);
-    if (stage) {
-      ctx.globalAlpha=.35*show.danceOpacity;
-      ctx.scale(1,-1);
-      ctx.drawImage(mask,-size*8/9,-size*1.404,size*16/9,size);
-    }
     ctx.restore();
   }
   ctx.restore();
