@@ -254,10 +254,8 @@ void Graphics::render(const Show& show) {
         float amount=std::min(1.f,.32f+show.sensitivity*(.57f*d.intensity+.46f*d.burst));
         auto smooth=[](float v){return v*v*(3-2*v);};
         auto ease=[&](float v){return smooth(std::clamp(v,0.f,1.f));};
-        float follow=mode==3 ? ease(cast.tileSync) : ease(std::min((8-cast.together)/.45f,cast.together/.72f));
+        float follow=ease(mode==3 ? cast.tileSync : cast.unison());
         int leader=mode==3 ? cast.solo : cast.leader;
-        bool overlap=strength>0 && cast.together<=7 && cast.together>1;
-        float fan=overlap ? 1.f : 0.f;
         auto draw = [&](Clip clip,float x,float y,float scale, double lag, int layer,float alpha,int id=-1,int slot=0) {
             auto transform=D2D1::Matrix3x2F::Scale(scale,scale)*D2D1::Matrix3x2F::Translation(x,y);
             if (mode==3) {
@@ -278,7 +276,7 @@ void Graphics::render(const Show& show) {
                     silhouette(drawing.Get(),stencil.Get(),ink.Get(),clip,beat,amount*float(wave));
                 }
                 ink->SetOpacity(follow);
-                unison(drawing.Get(),stencil.Get(),ink.Get(),id,leader,beat,amount*float(wave)*6,follow,fan,fx);
+                unison(drawing.Get(),stencil.Get(),ink.Get(),id,leader,beat,amount*float(wave)*6,follow);
                 ink->SetOpacity(1);
             } else if ((mode==3 || id<0) && cast.morph>0 && strength>0) {
                 int from=mode==3 ? cast.tileDancer(slot,true) : cast.previous;
@@ -304,18 +302,8 @@ void Graphics::render(const Show& show) {
                 }
             } else if (group) {
                 for (int id=0;id<3;++id) {
-                    int lane=(id+cast.rotation)%3;
-                    float back=strength>0 ? 0.f : std::min(1.f,cast.crossing+(cast.crossing>0 ? float(lag) : 0.f));
-                    float travel=smooth(back);
-                    float position=lane+(((lane+2)%3)-lane)*travel;
-                    float depth=4*travel*(1-travel);
-                    float shrink=id==cast.leader ? 0.f : id==2 ? .12f : .05f;
-                    float scale=1-(1-fan)*(follow*shrink+depth*(lane==0 ? .22f : .06f));
-                    float center=184+296*position;
-                    if (id==2) center=std::clamp(center,212.f,746.f);
-                    if (id==0) center=std::max(208.f,center);
-                    float foot=id==0 ? 508.f : 514.f, leadFoot=cast.leader==0 ? 508.f : 514.f;
-                    draw(clips[id],(overlap ? 480.f : center)-180*scale,514-(overlap ? leadFoot : foot)*scale,scale,lag,layer,alpha,id);
+                    auto place=cast.place(id,follow);
+                    draw(clips[id],place.x,place.y,place.scale,lag,layer,alpha,id);
                 }
             } else {
                 draw(clips[solo],x,y,zoom,lag,layer,alpha);

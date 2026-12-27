@@ -309,9 +309,7 @@ struct DanceDirector {
 struct DanceEffects {
     double age=10, start=0;
     bool reverse=false, nextReverse=false;
-    float trail=0, blur=0, bass=0, sparkle=0;
-    float armDelay() const { return .14f+.16f*bass; }
-    float armSpread() const { return 14+10*bass+12*sparkle; }
+    float trail=0, blur=0;
     double sample(double clock, double lag=0) const {
         double at=age-lag;
         if (at<0 || at>=1) return clock-lag;
@@ -328,9 +326,6 @@ struct DanceEffects {
             age=0;
         }
         float high=std::min(1.f,5*(s.levels[4]+s.levels[5])/d.reference);
-        float low=std::min(1.f,1.6f*std::hypot(s.levels[0],.55f*s.levels[1])/d.reference);
-        bass+=(low-bass)*(1-std::exp(-dt*6));
-        sparkle+=(high-sparkle)*(1-std::exp(-dt*9));
         float pulse=beat ? d.intensity : 0;
         trail=std::min(1.f,std::max({trail*std::exp(-dt*3.6f),d.burst,
             .7f*pulse,(d.intensity-.48f)*.68f}));
@@ -343,10 +338,24 @@ struct DanceEffects {
 struct DanceCast {
     int mode=0, solo=1, leader=1, soloBeats=0;
     int previous=1, rotation=0;
-    float morph=0, crossing=0;
+    float morph=0;
     Shuffle soloBag, leadBag;
     float together=0;
     bool skipDrop=false;
+
+    // Followers ease into the leader's moves and back out as this passes 0 to 1.
+    float unison() const { return std::min((8-together)/.45f,together/.72f); }
+    // A Trio dancer and her trails always stand in her current lane.
+    struct Place { float x, y, scale; };
+    Place place(int id, float follow) const {
+        float shrink=id==leader ? 0.f : id==2 ? .12f : .05f;
+        float scale=1-follow*shrink;
+        // Leave room for fully extended wrists at the edges of the mask.
+        float center=184.f+296*((id+rotation)%3);
+        if (id==2) center=std::clamp(center,212.f,746.f);
+        if (id==0) center=std::max(208.f,center);
+        return {center-180*scale,514-(id==0 ? 508.f : 514.f)*scale,scale};
+    }
 
     bool single() const { return mode==1 || mode==3 || mode==5; }
     int popPhrase=-1;
@@ -377,7 +386,6 @@ struct DanceCast {
         tileSync=0;
         together=0;
         rotation=0;
-        crossing=0;
         soloBeats=0;
         if (single()) shuffleSolo(rng);
         morph=0;
@@ -386,7 +394,6 @@ struct DanceCast {
         bool entered=next!=mode;
         enter(next,rng);
         morph=std::max(0.f,morph-beats);
-        crossing=std::max(0.f,crossing-beats);
         if (single()) {
             if (!entered && beat && ++soloBeats==16) shuffleSolo(rng);
             if (mode==3) {
@@ -396,10 +403,7 @@ struct DanceCast {
         } else if (mode==4) {
             float before=together;
             together=std::max(0.f,before-beats);
-            if (before>1 && together<=1) {
-                rotation=(rotation+1)%3;
-                crossing=together;
-            }
+            if (before>1 && together<=1) rotation=(rotation+1)%3;
             if (drop) {
                 if (!skipDrop && together==0) {
                     leader=leadBag.pick(leadBag.first ? -1 : leader,3,rng);

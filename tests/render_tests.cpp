@@ -79,8 +79,29 @@ static int run() {
             assert(id==tidal ? green>red*1.2 : red>green*1.2);
         });
     }
-    show.dancers=0;
     puts("Tidal and Ember retain their dominant colors after post-processing");
+    // Every lane must hold a dark silhouette throughout Trio's group part.
+    show.dancers=4;
+    for (float psychedelia : {0.f,1.f}) for (int leader=0;leader<3;++leader) for (int rotation=0;rotation<3;++rotation)
+        for (float together : {0.f,7.5f,7.f,4.f,1.01f,1.f,.75f}) {
+            show.psychedelia=psychedelia;
+            show.cast.leader=leader;
+            show.cast.rotation=rotation;
+            show.cast.together=together;
+            gfx.render(show);
+            gfx.readPixels([](BYTE* pixels, UINT pitch, UINT w, UINT h) {
+                UINT dark[3]{};
+                for (UINT y=0; y<h; ++y) for (UINT x=0; x<w; ++x) {
+                    const BYTE* bgra = pixels+y*pitch+x*4;
+                    dark[x*3/w] += std::max({bgra[0],bgra[1],bgra[2]})<40;
+                }
+                for (UINT count : dark) assert(count>w*h/50);
+            });
+        }
+    show.psychedelia=1;
+    show.cast={};
+    show.dancers=0;
+    puts("Trio keeps a dancer in each lane");
     show.setPalette(tidal);
     show.setPalette(followMusic);
     show.paused = false;
