@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Luma · Audio visualizer</title>
+<meta name="robots" content="noindex">
+<title>Test c9464c6 · Luma · Audio visualizer</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#080912">
 <link rel="icon" href="data:,">
@@ -36,6 +37,7 @@ dialog p{margin:0 0 14px;color:#d0cfe4;font-size:14px;line-height:1.5}
 #accept:hover{background:white}
 #about .byline{margin:4px 0 18px;font-size:16px}
 #about strong,#about b{color:var(--accent)}
+#about .byline a{color:inherit}
 .performances{margin:14px 0;display:grid;gap:6px}
 .performances a{display:flex;align-items:center;gap:16px;padding:6px 10px 6px 6px;border-radius:13px;background:#ffffff08;text-decoration:none;color:inherit;font-weight:600}
 .performances a:hover{background:#ffffff16}
@@ -146,6 +148,7 @@ input[type=range]{width:100%;margin:8px 0 0;height:12px}
     psychedelia: f32, oldMirror: f32, newMirror: f32, blend: f32,
     intensity: f32, burst: f32, dropAge: f32, dancers: f32,
     danceOpacity: f32, danceBlur: f32, tileScale: f32, ripple: f32,
+    danceLight: vec3f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 const tau = 6.28318530718;
@@ -599,14 +602,14 @@ fn dancersAt(origin: vec2f, light: vec3f, mirror: f32) -> vec3f {
         base = vec3f(1,1,1)*spotlight*(1.7+frame.intensity+min(gray,2.)*.28)*exp(-reflection*17);
     }
     if (frame.dancers == 4) {
-        var red = .32+.65*exp(-dot(q,q)*3)+.22*sin(q.x*5+q.y*7+frame.t);
-        base = (base*.16+vec3f(1,.001,.076)*red)*(.55+.65*frame.intensity);
+        let backlight = .5+.65*exp(-dot(q,q)*3)+.22*sin(q.x*5+q.y*7+frame.t);
+        base = (base*.16+frame.danceLight*backlight)*(.55+.65*frame.intensity);
     }
     if (frame.dancers == 6) {
         var cloud = q*5+vec2f(.17*frame.t,.31*frame.t);
         var noise = mist(cloud)+.54*mist(cloud*2.2)+.29*mist(cloud*5)+.16*mist(cloud*11);
-        var fog = exp(-dot(q,q)*11)*noise*noise*(.48+frame.intensity+.27*frame.kick);
-        base = vec3f(.001,.53,1.24)*fog+vec3f(.1,.13,.16)*fog*fog+base*.043;
+        let fog = exp(-dot(q,q)*8)*(.38+noise*noise*(.48+frame.intensity+.27*frame.kick));
+        base = frame.danceLight*fog+frame.colors[4].rgb*.16*fog*fog+base*.043;
     }
     if (frame.dancers==3) { local=(clamp(local,vec2f(.009),vec2f(.991))+tileOffset)*tileSize; }
     var mask = textureSampleLevel(figure,linearClamp,local,0.0).rgb;
@@ -621,9 +624,9 @@ fn dancersAt(origin: vec2f, light: vec3f, mirror: f32) -> vec3f {
     }
     var ink = vec3f(.023,.019,.022);
     if (frame.dancers == 1) {
-        var wash = mix(vec3f(.96,1,.82),vec3f(.81,1,.044),saturate(uv.y*.68+uv.x*.43));
+        let wash = mix(frame.colors[4].rgb,frame.danceLight,saturate(uv.y*.68+uv.x*.43));
         base = base*.26 + wash*(.89+frame.intensity*.42);
-        base = mix(base,vec3f(.91,1.06,.035),mask.y);
+        base = mix(base,frame.danceLight*.36,mask.y);
     } else if (frame.dancers == 3) {
         ink = tint*(.49+.91*frame.intensity);
     } else {
@@ -787,7 +790,8 @@ fn trip(p: vec2f, mode: f32) -> vec3f {
 <dialog id="about" aria-labelledby="about-title">
   <form method="dialog"><button aria-label="Close About" autofocus><svg><path d="M6 6l12 12M6 18L18 6"/></svg></button></form>
   <h1 id="about-title">About Luma</h1>
-  <p class="byline">Created by <strong>Mat Tivey</strong></p>
+  <p><strong>Test version c9464c6</strong></p>
+  <p class="byline">Created by <strong>Mat Tivey</strong><small>© 2026 Mat Tivey · <a href="https://github.com/amtivey/lightshow/blob/HEAD/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a></small></p>
   <p>Luma turns music into light, colour and movement, inspired by the 1990s demoscene and rave culture.</p>
   <h2>Photosensitivity warning</h2>
   <p>Luma shows flashing lights and patterns that may trigger seizures in people with photosensitive epilepsy. If you feel unwell, stop and seek medical advice.</p>
@@ -845,6 +849,11 @@ function silhouette(ctx,frames,beat,motion=0) {
   ctx.fill('evenodd');
 }
 
+function danceColor(color,scale=1) {
+  const [r,g,b]=color;
+  return `rgb(${255*Math.sqrt(r*scale)},${255*Math.sqrt(g*scale)},${255*Math.sqrt(b*scale)})`;
+}
+
 // Rasterize once per frame, then reuse the mask for every reflection and tile.
 function dancerMask(canvasOnly=false) {
   const canvas=document.createElement('canvas');
@@ -877,7 +886,8 @@ function dancerMask(canvasOnly=false) {
       ctx.translate(x,y);
       ctx.scale(scale,scale);
       ctx.globalAlpha=alpha;
-      ctx.fillStyle=canvasOnly ? ['#100e16','#d6e237','#79ecff'][layer] : ['#f00','#0f0','#00f'][layer];
+      if (!canvasOnly) ctx.fillStyle=['#f00','#0f0','#00f'][layer];
+      else ctx.fillStyle=layer===1 ? danceColor(show.danceLight,.36) : layer===2 ? '#79ecff' : '#100e16';
       if (canvasOnly && blur>.04) ctx.filter='blur('+(blur*(layer===2 ? 6 : 2.2)*(mode===3 ? .4 : 1))+'px)';
       const beat=(strength>0 && show.motion>0 ? fx.sample(show.danceBeat,lag) : show.danceBeat)-slot*.1*(1-follow);
       const wave=.62*Math.sin(beat*2.09+show.time*.16)+.38*Math.sin(beat*Math.PI+show.time*.22);
@@ -1032,18 +1042,25 @@ function drawDancers(ctx,mask,show,w,h) {
     ctx.clip();
     const i=x+3*y;
     if (pop && i%2) ctx.scale(-1,1);
-    const wash=ctx.createLinearGradient(-cw/2,-ch/2,cw/2,ch/2);
-    wash.addColorStop(0,pop ? colors[i%5] : stage ? '#000' : show.danceMode===4 ? '#51002b' : '#efeeda');
-    wash.addColorStop(1,pop ? colors[(i+2)%5] : stage ? '#000' : show.danceMode===4 ? '#ed003f' : '#d5e628');
     if (show.danceMode===6) {
+      const light=show.danceLight;
       const fog=ctx.createRadialGradient(0,0,0,0,0,ch*.65);
-      fog.addColorStop(0,'#01caff');
-      fog.addColorStop(.42,'#014572');
-      fog.addColorStop(1,'#000814');
+      fog.addColorStop(0,danceColor(light));
+      fog.addColorStop(.55,danceColor(light,.48));
+      fog.addColorStop(1,danceColor(light,.006));
       ctx.fillStyle=fog;
       ctx.globalAlpha=.91*show.danceOpacity;
       ctx.fillRect(-cw/2,-ch/2,cw,ch);
     } else {
+      const wash=ctx.createLinearGradient(-cw/2,-ch/2,cw/2,ch/2);
+      if(show.danceMode===1 || show.danceMode===4) {
+        const light=show.danceLight;
+        wash.addColorStop(0,show.danceMode===1 ? colors[4] : danceColor(light,.45));
+        wash.addColorStop(1,danceColor(light));
+      } else {
+        wash.addColorStop(0,pop ? colors[i%5] : stage ? '#000' : '#efeeda');
+        wash.addColorStop(1,pop ? colors[(i+2)%5] : stage ? '#000' : '#d5e628');
+      }
       ctx.globalAlpha=show.danceOpacity*(mirror ? .18 : .72);
       ctx.fillStyle=wash;
       ctx.fillRect(-cw/2,-ch/2,cw,ch);
@@ -3795,7 +3812,7 @@ async function webGPU(canvas, onFailure) {
   const errors = details.messages.filter(m => m.type === 'error');
   if (errors.length) throw Error(errors.map(m => m.lineNum + ' ' + m.message).join('\n'));
 
-  const floats = new Float32Array(112);
+  const floats = new Float32Array(116);
   const ids = new Uint32Array(floats.buffer,48,4);
   const sampler = device.createSampler({minFilter: 'linear', magFilter: 'linear'});
   const one = {srcFactor:'one', dstFactor:'one', operation:'add'};
@@ -3871,6 +3888,7 @@ async function webGPU(canvas, onFailure) {
     const danceMode=show.danceOpacity>0 ? show.danceMode : 0;
     floats.set([d.intensity,burst,d.dropAge,danceMode,show.danceOpacity,
                 show.danceBlur,show.cast.tileScale,show.cast.ripple],104);
+    floats.set(show.danceLight,112);
     if (danceMode) device.queue.copyExternalImageToTexture(
       {source:pose(show,w/h)},{texture:figure,premultipliedAlpha:true},[960,540]);
     const encoder = device.createCommandEncoder();
@@ -4313,6 +4331,18 @@ class Sequence {
   director = new DanceDirector();
   danceFX = new DanceEffects();
   cast = new DanceCast();
+  // Cycle the three brighter stops behind the dark silhouettes. Read both
+  // endpoints from the live palette so its own fade can run independently.
+  lightFrom=2;
+  lightTo=2;
+  lightProgress=1;
+  lightMix=[0,0,0];
+  get danceLight() {
+    const u=this.lightProgress, t=u*u*(3-2*u);
+    const from=this.colors[this.lightFrom], to=this.colors[this.lightTo];
+    for(let i=0;i<3;i++) this.lightMix[i]=from[i]*(1-t)+to[i]*t;
+    return this.lightMix;
+  }
   get danceMode() { return this.dancers===7 ? this.director.mode : this.dancers; }
   get danceOpacity() { return this.dancers && this.dancerShare>0 ? this.director.opacity : 0; }
   danceBeat = 0;
@@ -4380,6 +4410,12 @@ class Sequence {
     if (this.colorProgress<1) this.fadeColors(dt);
     if (this.progress<1) this.fade(dt);
     this.rhythm.advance(dt,this.period,beat,levels ? 2.2*Math.hypot(...levels) : 0,this.dynamics.reference);
+    this.lightProgress=Math.min(1,this.lightProgress+dt/.8);
+    if(beat && this.rhythm.quiet===0 && this.lightProgress===1) {
+      this.lightFrom=this.lightTo;
+      this.lightTo=this.lightTo===4 ? 2 : this.lightTo+1;
+      this.lightProgress=0;
+    }
     const danceDrop=this.director.advance(dt,this.period,this.dynamics,this.rhythm.active,this.dancerShare,this.dancers);
     if (this.motion>0) this.cast.advance(this.danceMode,dt/this.period,beat,danceDrop);
     else this.cast.enter(this.danceMode);
@@ -4766,6 +4802,50 @@ function fallback(canvas) {
   };
 }
 </script>
+<script>// Saves the viewer's choices as one JSON object. Without storage, or with bad data, the defaults apply.
+class Settings {
+  static key = 'luma.settings';
+  static version = 1;
+  static defaults = {sensitivity:100, motion:100, glow:100, psychedelia:100, dancerShare:50,
+    dance:'Auto', mirror:'Auto', scene:'Silk', palette:'Follow music', shuffle:true, beats:8};
+  // Sliders are whole percentages from 0 to these limits.
+  static limits = {sensitivity:200, motion:200, glow:200, psychedelia:200, dancerShare:100};
+  values = {...Settings.defaults};
+  pending = false;
+
+  // Choices lists the valid values of every setting without a limit.
+  constructor(choices) {
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(Settings.key)); } catch {}
+    if (saved?.version!==Settings.version) return;
+    for (const key in this.values) {
+      const value = saved[key], limit = Settings.limits[key];
+      if (limit ? Number.isInteger(value) && value>=0 && value<=limit : choices[key].includes(value))
+        this.values[key] = value;
+    }
+  }
+
+  set(key,value) {
+    if (this.values[key]===value) return;
+    this.values[key] = value;
+    this.pending = true;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(),300);
+  }
+
+  flush() {
+    if (!this.pending) return;
+    this.pending = false;
+    try { localStorage.setItem(Settings.key,JSON.stringify({version:Settings.version,...this.values})); } catch {}
+  }
+
+  reset() {
+    this.pending = false;
+    this.values = {...Settings.defaults};
+    try { localStorage.removeItem(Settings.key); } catch {}
+  }
+}
+</script>
 <script>'use strict';
 const $ = selector => document.querySelector(selector);
 const all = selector => Array.from(document.querySelectorAll(selector));
@@ -4780,13 +4860,14 @@ for (let i=4;i<scenes.length;i++) {
     '" viewBox="0 0 24 24"><polygon points="'+points.join(' ')+'"/></symbol>');
 }
 const paletteNames = Object.keys(palettes);
+const colorNames = ['Follow music','Shuffle',...paletteNames];
+const danceNames = ['Off','Solo','Mirrors','Pop','Trio','Stage','Haze','Auto'];
+const settings = new Settings({scene:scenes, palette:colorNames, dance:danceNames, mirror:Mirrors.names,
+  shuffle:[true,false], beats:[8,16,32]});
 const show = Object.assign(new Sequence(scenes.length,Object.values(palettes)),{
   time:0,age:2,glow:1,motion:1,sensitivity:1,psychedelia:1,mirror:new Mirrors()
 });
 const sound = new Sound($('#music'));
-show.colorMode='mood';
-show.palette=paletteNames.indexOf('Tidal');
-show.colors=palettes.Tidal.map(stop=>stop.slice());
 let menu = '', idleTimer, noticeTimer, render;
 function notice(text) {
   $('#notice').textContent = text;
@@ -4891,6 +4972,7 @@ function scene(i) {
   show.sceneBag = new Shuffle();
   show.transition((i+scenes.length)%scenes.length,show.palette);
   show.restart();
+  settings.set('scene',scenes[show.scene]);
   updateSelections();
   openMenu();
 }
@@ -4900,15 +4982,15 @@ function palette(i) {
   if (i>=0) show.changePalette(i%paletteNames.length,show.period*2);
   else if (i===-2) show.mood.cooldown=0;
   else show.changePalette(show.nextPalette(),show.period*2);
+  settings.set('palette',i>=0 ? paletteNames[show.palette] : colorNames[i+2]);
   updateSelections();
   openMenu();
 }
 choices('#scenes',scenes,name => '<svg class="accent"><use href="#'+name.toLowerCase()+'"/></svg>',scene);
 function rgb(color) { return 'rgb('+color.map(c=>Math.round(255*Math.sqrt(c))).join(',')+')'; }
-choices('#palettes',['Follow music','Shuffle',...paletteNames],name => palettes[name] ?
+choices('#palettes',colorNames,name => palettes[name] ?
   '<span class="swatch">'+palettes[name].map(color=>'<i style="background:'+rgb(color)+'"></i>').join('')+'</span>' :
   '<svg class="accent"><use href="#'+(name==='Shuffle'?'rush':'signal')+'"/></svg>',i=>palette(i-2));
-updateSelections();
 $('#prev').onclick = () => scene(show.scene-1);
 $('#next').onclick = () => scene(show.scene+1);
 function pause(value) {
@@ -4926,24 +5008,26 @@ const sliders = all('input[type=range]');
 for (const el of sliders) {
   el.oninput = event => {
     show[el.id] = Number(el.value)/100;
+    settings.set(el.id,Number(el.value));
     el.previousElementSibling.value = el.value+'%';
     if(el.id==='dancerShare') {
       el.setAttribute('aria-valuetext',el.value+'%');
       if(event && show.dancers===0 && show.dancerShare>0) chooseDance(1);
     }
   };
-  el.oninput();
 }
 function shuffle(enabled,interval=show.interval) {
   show.cycle = $('#cycle').checked = enabled;
   show.interval = interval;
   show.restart();
+  settings.set('shuffle',enabled);
+  settings.set('beats',interval);
+  if (!enabled) settings.set('scene',scenes[show.scene]);
   for (const button of all('[data-beats]'))
     button.setAttribute('aria-pressed',enabled && +button.dataset.beats===interval);
 }
 for (const button of all('[data-beats]')) button.onclick = () => shuffle(true,+button.dataset.beats);
 $('#cycle').onchange = () => shuffle($('#cycle').checked);
-shuffle(true);
 const danceOrder=[0,7,1,2,3,4,5,6];
 function chooseDance(direction) {
   const index=danceOrder.indexOf(show.dancers);
@@ -4953,7 +5037,8 @@ function setDanceMode(mode) {
   show.dancers=mode;
   if (show.dancers===7) show.director=new DanceDirector();
   show.cast.enter(show.danceMode);
-  $('#dance').textContent=['Off','Solo','Mirrors','Pop','Trio','Stage','Haze','Auto'][show.dancers];
+  $('#dance').textContent=danceNames[show.dancers];
+  settings.set('dance',danceNames[show.dancers]);
 }
 $('#prevDance').onclick=()=>chooseDance(-1);
 $('#nextDance').onclick=()=>chooseDance(1);
@@ -4966,17 +5051,35 @@ function chooseMirror(mode) {
   }
   show.mirror.select(mode,show.paused);
   $('#mirror').textContent = Mirrors.names[show.mirror.mode];
+  settings.set('mirror',Mirrors.names[show.mirror.mode]);
 }
 $('#prevMirror').onclick = () => chooseMirror(show.mirror.mode-1);
 $('#nextMirror').onclick = () => chooseMirror(show.mirror.mode+1);
 $('#mirror').onclick = () => chooseMirror(0);
-$('#reset').onclick = () => {
-  for (const el of sliders) { el.value=el.defaultValue; el.oninput(); }
-  setDanceMode(7);
+function applySettings() {
+  const {scene,palette,dance,mirror,shuffle:cycle,beats} = settings.values;
+  const mode = Mirrors.names.indexOf(mirror);
+  show.colorMode = palette==='Follow music' ? 'mood' : palette==='Shuffle' ? 'shuffle' : 'manual';
+  show.mood.cooldown = 0;
+  show.sceneBag = new Shuffle();
+  show.paletteBag = new Shuffle();
+  show.transition(scenes.indexOf(scene),paletteNames.indexOf(show.colorMode==='manual' ? palette : 'Tidal'));
+  for (const el of sliders) { el.value=settings.values[el.id]; el.oninput(); }
+  setDanceMode(danceNames.indexOf(dance));
   show.mirror = new Mirrors();
-  $('#mirror').textContent = 'Auto';
-  shuffle(true,8);
-  palette(-2);
+  if (mode) show.mirror.select(mode,show.paused);
+  $('#mirror').textContent = mirror;
+  shuffle(cycle,beats);
+  updateSelections();
+}
+// While paused, changes apply without a fade.
+show.paused = true;
+applySettings();
+show.paused = false;
+$('#reset').onclick = () => {
+  settings.reset();
+  applySettings();
+  openMenu();
 };
 async function fullscreen() {
   try {
@@ -5036,7 +5139,11 @@ window.addEventListener('drop',e => {
   e.preventDefault();
   if (accepted && e.dataTransfer.files.length) play(e.dataTransfer.files[0]);
 });
-window.addEventListener('pagehide',() => sound.stop());
+window.addEventListener('pagehide',() => {
+  settings.flush();
+  sound.stop();
+});
+document.addEventListener('visibilitychange',() => { if (document.hidden) settings.flush(); });
 document.addEventListener('keydown',e => {
   if (!accepted || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
   if (about.open) {
