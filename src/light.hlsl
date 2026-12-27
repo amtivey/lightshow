@@ -454,24 +454,13 @@ float3 dancersAt(float2 uv, float3 base, float mirror) {
     }
     float2 q = (uv-.5)*float2(ratio,1);
     float scale = min(1.,ratio/.80);
-    if (dancers == 4 || dancers == 5) { scale = min(1.,ratio/1.78); }
-    if (dancers == 5) { scale *= .78; }
+    if (dancers == 4) { scale = min(1.,ratio/1.78); }
     float2 local = q*float2(.5625,1)/scale+.5;
-    float floorY = 514./540.;
-    float reflection = max(0.,local.y-floorY);
-    if (dancers == 5) {
-        local.y -= 2*reflection;
-        float dx = abs(local.x-.5);
-        float2 beam = float2(min(dx,abs(dx-.3))*10,(local.y-.69)*2);
-        float spotlight = exp(-dot(beam,beam)*1.6);
-        float gray = dot(base,float3(.3,.6,.1));
-        base = float3(1,1,1)*spotlight*(1.7+intensity+min(gray,2.)*.28)*exp(-reflection*17);
-    }
     if (dancers == 4) {
         float backlight = .5+.65*exp(-dot(q,q)*3)+.22*sin(q.x*5+q.y*7+t);
         base = (base*.16+danceLight.rgb*backlight)*(.55+.65*intensity);
     }
-    if (dancers == 6) {
+    if (dancers == 5) {
         float2 cloud = q*5+float2(.17*t,.31*t);
         float noise = mist(cloud)+.54*mist(cloud*2.2)+.29*mist(cloud*5)+.16*mist(cloud*11);
         float fog = exp(-dot(q,q)*8)*(.38+noise*noise*(.48+intensity+.27*kick));
@@ -499,9 +488,8 @@ float3 dancersAt(float2 uv, float3 base, float mirror) {
         ink *= .11;
     }
     float3 trailColor = float3(.065,.57,.91)+tint*.65;
-    if (dancers == 5) { trailColor = float3(.27,.27,.27); }
     base = lerp(base,trailColor,mask.z);
-    if (dancers == 4 || dancers == 5) base += mask.y*(float3(1.5,1.24,.95)+tint*.6);
+    if (dancers == 4) base += mask.y*(float3(1.5,1.24,.95)+tint*.6);
     return lerp(original,lerp(base,ink,mask.x),danceOpacity);
 }
 float3 sampleLight(float2 uv, float mirror) {

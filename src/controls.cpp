@@ -306,7 +306,7 @@ void Controls::settings(const Show& show, float x, float bottom) {
             stroke(cx-dir*2,center+4,cx+dir*2,center-.5f,accent,1.7f);
         }
         button(action,x+140,center-16,100,32);
-        constexpr const wchar_t* modes[]{L"Off",L"Solo",L"Mirrors",L"Pop",L"Trio",L"Stage",L"Haze",L"Auto"};
+        constexpr const wchar_t* modes[]{L"Off",L"Solo",L"Mirrors",L"Pop",L"Trio",L"Haze",L"Auto"};
         label(action==mirror ? mirrors[show.mirror.mode] : modes[show.dancers],x+140,center,100,0,accent,DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     stroke(x+20,bottom-97,x+270,bottom-97,white,1,.11f);

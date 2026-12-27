@@ -39,7 +39,7 @@ static int run() {
         printf("Scene %d rendered\n", i);
     }
     show.director.opacity=1;
-    for (int mode=1;mode<=6;++mode) {
+    for (int mode=1;mode<=5;++mode) {
         show.change(0,true);
         show.mirror.select(2,true);
         show.dancers=mode;
@@ -65,7 +65,7 @@ static int run() {
     show.paused = true;
     show.mirror.select(5,true);
     // Solo, Trio and Haze must not cover it with a colour of their own either.
-    for (int mode : {0,1,4,6}) for (int id : {tidal,ember}) {
+    for (int mode : {0,1,4,5}) for (int id : {tidal,ember}) {
         show.dancers=mode;
         show.setPalette(id);
         gfx.render(show);

@@ -263,11 +263,17 @@ struct DanceRhythm {
 };
 
 struct DanceDirector {
-    int mode=0, groove=0, peak=0;
+    int mode=0, groove=0, peak=0, last=0;
     float phase=0, opacity=0, pendingDrop=0;
 
-    bool advance(float dt, float period, const Dynamics& d, bool active, float dancerShare=.5f, int selection=7) {
-        constexpr int drops[]{4,3,4,5,4,2,4,5}, calm[]{6,5,1,6,5,1}, lively[]{2,3,6,2,1,6};
+    bool advance(float dt, float period, const Dynamics& d, bool active, float dancerShare=.5f, int selection=6) {
+        constexpr int drops[]{4,3,4,2}, calm[]{5,1}, lively[]{2,3,5,2,1,5};
+        // Skip the last pick so that no mode comes up twice in a row.
+        auto pick=[&](const auto& modes, int& next) {
+            do mode=modes[next++%std::size(modes)];
+            while (mode==last);
+            last=mode;
+        };
         float beats=dt/period;
         pendingDrop=d.elapsed>0 && d.dropAge==0 ? 1.5f : std::max(0.f,pendingDrop-dt);
         bool drop=active && pendingDrop>0;
@@ -284,9 +290,12 @@ struct DanceDirector {
         bool restart=phase>=cycle || (drop && dancerShare>=.5f);
         if (restart) phase=0;
         if (phase<duration) {
-            if (selection!=7) mode=selection;
-            else if (drop && mode!=3) mode=drops[peak++%8];
-            else if (!mode || (restart && !drop)) mode=(d.intensity<.48f ? calm : lively)[groove++%6];
+            if (selection!=6) mode=selection;
+            else if (drop && mode!=3) pick(drops,peak);
+            else if (!mode || (restart && !drop)) {
+                if (d.intensity<.48f) pick(calm,groove);
+                else pick(lively,groove);
+            }
             opacity=std::min(1.f,opacity+beats*(drop ? 5.f : 1.5f));
         } else {
             opacity=std::max(0.f,opacity-beats*1.5f);
@@ -339,7 +348,7 @@ struct DanceCast {
     float together=0;
     bool skipDrop=false;
 
-    bool single() const { return mode==1 || mode==3 || mode==6; }
+    bool single() const { return mode==1 || mode==3 || mode==5; }
     int popPhrase=-1;
     Shuffle rippleBag;
     int ripple=-1;
@@ -384,7 +393,7 @@ struct DanceCast {
                 tileSync=drop ? 3.f : std::max(0.f,tileSync-beats);
                 if (tileSync>0) morph=0;
             }
-        } else if (mode==4 || mode==5) {
+        } else if (mode==4) {
             float before=together;
             together=std::max(0.f,before-beats);
             if (before>1 && together<=1) {
@@ -425,7 +434,7 @@ struct Show {
     bool paused = false, cycle = true;
     double time = 0;
     float beatAge = 2;
-    int dancers = 7; // Auto
+    int dancers = 6; // Auto
     float dancerShare=.5f;
     DanceRhythm rhythm;
     DanceDirector director;
@@ -438,7 +447,7 @@ struct Show {
         auto a=colors[light.from], b=colors[light.to];
         return {std::lerp(a.r,b.r,u),std::lerp(a.g,b.g,u),std::lerp(a.b,b.b,u)};
     }
-    int danceMode() const { return dancers==7 ? director.mode : dancers; }
+    int danceMode() const { return dancers==6 ? director.mode : dancers; }
     float danceOpacity() const { return dancers && dancerShare>0 ? director.opacity : 0.f; }
     float danceStrength() const { return psychedelia*sensitivity; }
     float danceBlur() const { return std::min(1.f,danceFX.blur*danceStrength()); }
