@@ -27,6 +27,11 @@ function silhouette(ctx,frames,beat,motion=0) {
   ctx.fill('evenodd');
 }
 
+function danceColor(color,scale=1) {
+  const [r,g,b]=color;
+  return `rgb(${255*Math.sqrt(r*scale)},${255*Math.sqrt(g*scale)},${255*Math.sqrt(b*scale)})`;
+}
+
 // Rasterize once per frame, then reuse the mask for every reflection and tile.
 function dancerMask(canvasOnly=false) {
   const canvas=document.createElement('canvas');
@@ -59,7 +64,8 @@ function dancerMask(canvasOnly=false) {
       ctx.translate(x,y);
       ctx.scale(scale,scale);
       ctx.globalAlpha=alpha;
-      ctx.fillStyle=canvasOnly ? ['#100e16','#d6e237','#79ecff'][layer] : ['#f00','#0f0','#00f'][layer];
+      if (!canvasOnly) ctx.fillStyle=['#f00','#0f0','#00f'][layer];
+      else ctx.fillStyle=layer===1 ? danceColor(show.danceLight,.36) : layer===2 ? '#79ecff' : '#100e16';
       if (canvasOnly && blur>.04) ctx.filter='blur('+(blur*(layer===2 ? 6 : 2.2)*(mode===3 ? .4 : 1))+'px)';
       const beat=(strength>0 && show.motion>0 ? fx.sample(show.danceBeat,lag) : show.danceBeat)-slot*.1*(1-follow);
       const wave=.62*Math.sin(beat*2.09+show.time*.16)+.38*Math.sin(beat*Math.PI+show.time*.22);
@@ -214,18 +220,25 @@ function drawDancers(ctx,mask,show,w,h) {
     ctx.clip();
     const i=x+3*y;
     if (pop && i%2) ctx.scale(-1,1);
-    const wash=ctx.createLinearGradient(-cw/2,-ch/2,cw/2,ch/2);
-    wash.addColorStop(0,pop ? colors[i%5] : stage ? '#000' : show.danceMode===4 ? '#51002b' : '#efeeda');
-    wash.addColorStop(1,pop ? colors[(i+2)%5] : stage ? '#000' : show.danceMode===4 ? '#ed003f' : '#d5e628');
     if (show.danceMode===6) {
+      const light=show.danceLight;
       const fog=ctx.createRadialGradient(0,0,0,0,0,ch*.65);
-      fog.addColorStop(0,'#01caff');
-      fog.addColorStop(.42,'#014572');
-      fog.addColorStop(1,'#000814');
+      fog.addColorStop(0,danceColor(light));
+      fog.addColorStop(.55,danceColor(light,.48));
+      fog.addColorStop(1,danceColor(light,.006));
       ctx.fillStyle=fog;
       ctx.globalAlpha=.91*show.danceOpacity;
       ctx.fillRect(-cw/2,-ch/2,cw,ch);
     } else {
+      const wash=ctx.createLinearGradient(-cw/2,-ch/2,cw/2,ch/2);
+      if(show.danceMode===1 || show.danceMode===4) {
+        const light=show.danceLight;
+        wash.addColorStop(0,show.danceMode===1 ? colors[4] : danceColor(light,.45));
+        wash.addColorStop(1,danceColor(light));
+      } else {
+        wash.addColorStop(0,pop ? colors[i%5] : stage ? '#000' : '#efeeda');
+        wash.addColorStop(1,pop ? colors[(i+2)%5] : stage ? '#000' : '#d5e628');
+      }
       ctx.globalAlpha=show.danceOpacity*(mirror ? .18 : .72);
       ctx.fillStyle=wash;
       ctx.fillRect(-cw/2,-ch/2,cw,ch);
