@@ -13,7 +13,7 @@ for (let i=4;i<scenes.length;i++) {
 }
 const paletteNames = Object.keys(palettes);
 const colorNames = ['Follow music','Shuffle',...paletteNames];
-const danceNames = ['Off','Solo','Mirrors','Pop','Trio','Stage','Haze','Auto'];
+const danceNames = ['Off','Solo','Mirrors','Pop','Trio','Haze','Auto'];
 const settings = new Settings({scene:scenes, palette:colorNames, dance:danceNames, mirror:Mirrors.names,
   shuffle:[true,false], beats:[8,16,32]});
 const show = Object.assign(new Sequence(scenes.length,Object.values(palettes)),{
@@ -180,14 +180,14 @@ function shuffle(enabled,interval=show.interval) {
 }
 for (const button of all('[data-beats]')) button.onclick = () => shuffle(true,+button.dataset.beats);
 $('#cycle').onchange = () => shuffle($('#cycle').checked);
-const danceOrder=[0,7,1,2,3,4,5,6];
+const danceOrder=[0,6,1,2,3,4,5];
 function chooseDance(direction) {
   const index=danceOrder.indexOf(show.dancers);
-  setDanceMode(direction ? danceOrder[(index+direction+8)%8] : 0);
+  setDanceMode(direction ? danceOrder[(index+direction+7)%7] : 0);
 }
 function setDanceMode(mode) {
   show.dancers=mode;
-  if (show.dancers===7) show.director=new DanceDirector();
+  if (show.dancers===6) show.director=new DanceDirector();
   show.cast.enter(show.danceMode);
   $('#dance').textContent=danceNames[show.dancers];
   settings.set('dance',danceNames[show.dancers]);

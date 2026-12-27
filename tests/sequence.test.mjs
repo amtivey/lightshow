@@ -159,7 +159,7 @@ test('Changing selection mid-fade starts at the visible mix and disabling shuffl
 
 test('Default Auto at 50% waits for a beat and starts without user input',()=>{
   const show=new Sequence(16,colors);
-  assert.equal(show.dancers,7);
+  assert.equal(show.dancers,6);
   assert.equal(show.dancerShare,.5);
   assert.equal(show.danceOpacity,0);
   for(let i=0;i<120;i++) show.advance(1/60,i%30===0,[.1,0,0,0,0,0]);
@@ -219,7 +219,7 @@ test('All three traced performances decode into closed paths and wrap in either 
 });
 
 test('All dancer modes require audible recurring beats and stop on quiet or sustained audio',()=>{
-  for(let mode=1;mode<=7;mode++) {
+  for(let mode=1;mode<=6;mode++) {
     const show=new Sequence(16,colors);
     Object.assign(show,{dancers:mode,dancerShare:1,cycle:false});
     const play=(level,pulse,n=120)=>{
@@ -253,6 +253,24 @@ test('Dancers percentage increases screen time from zero to every rhythmic beat'
       visible+=d.opacity;
     }
     assert.ok(Math.abs(visible/1920-dancerShare)<.02);
+  }
+});
+
+test('Auto uses every mode in calm, lively and drop-heavy music without picking one twice in a row',()=>{
+  for(const [intensity,gap,expected] of [[.2,0,[1,5]],[.8,0,[1,2,3,5]],[.2,207,[1,2,3,4,5]],[.8,207,[1,2,3,4,5]]]) {
+    const d=new Sequence(16,colors).director;
+    const seen=new Set();
+    let picks=0, last;
+    for(let i=0;i<20000;i++) {
+      const before=d.peak+d.groove;
+      d.advance(.1,.5,{elapsed:4,dropAge:gap && i%gap===0 ? 0 : 8,intensity},true);
+      if(d.peak+d.groove===before) continue;
+      assert.notEqual(d.mode,last);
+      seen.add(last=d.mode);
+      picks++;
+    }
+    assert.deepEqual([...seen].sort(),expected);
+    assert.ok(picks>100);
   }
 });
 
@@ -293,7 +311,7 @@ test('Dance edits repeat and reverse a shared beat while trails follow the edite
 test('Solo, Pop and Haze shuffle the cast without repeating or switching mid-phrase',()=>{
   const show=new Sequence(16,colors);
   const seen=new Set();
-  for(const mode of [1,3,6]) {
+  for(const mode of [1,3,5]) {
     show.dancers=mode;
     show.advance(.01,false);
     const selected=show.cast.solo;
@@ -353,7 +371,7 @@ test('Solo, Trio and Haze washes follow palette changes even while paused',()=>{
   const gradient=()=>({stops:[],addColorStop(t,color){this.stops.push(color);}});
   const ctx={save(){},restore(){},translate(){},beginPath(){},rect(){},clip(){},fillRect(){},drawImage(){},
     createLinearGradient:gradient,createRadialGradient:gradient};
-  for(const mode of [1,4,6]) {
+  for(const mode of [1,4,5]) {
     show.dancers=mode;
     const washes=new Set();
     for(let i=0;i<colors.length;i++) {
@@ -443,7 +461,7 @@ test('Pop shuffles six directions and radial ripples reverse symmetrically',()=>
 
 test('Auto keeps Pop on a drop, locks mixed tiles to one pose and restores delays',()=>{
   const show=new Sequence(16,colors);
-  Object.assign(show,{dancers:7,time:0,glow:0,danceBeat:4});
+  Object.assign(show,{dancers:6,time:0,glow:0,danceBeat:4});
   Object.assign(show.director,{mode:3,phase:7.9});
   show.director.advance(.01,.5,{elapsed:2,dropAge:0},true);
   assert.equal(show.danceMode,3);
@@ -489,9 +507,9 @@ test('Group drops alternate eight beats of unison with independent routines',()=
   assert.equal(cast.together,0);
   assert.equal(cast.rotation,1);
   assert.equal(cast.crossing,0);
-  cast.advance(5,.1,true,true);
+  cast.advance(4,.1,true,true);
   assert.equal(cast.together,0);
-  cast.advance(5,5,true,true);
+  cast.advance(4,5,true,true);
   assert.equal(cast.together,8);
   assert.notEqual(cast.leader,first);
   cast.enter(1);
@@ -781,7 +799,7 @@ test('The first visit starts with the defaults and saves nothing',async()=>{
       ['psychedelia',100,1,'100%'],['dancerShare',50,.5,'50%']],
     scene:[0,'Silk',[1,...Array(15).fill(0)]],
     palette:['mood',1,'Color palette · Tidal',plain(colors[1])],
-    dance:[7,'Auto'],mirror:[0,6,1,'Auto'],shuffle:[true,8,true],paused:false
+    dance:[6,'Auto'],mirror:[0,6,1,'Auto'],shuffle:[true,8,true],paused:false
   });
   const {defaults,limits}=app.settings.constructor;
   for(const {id,max,value} of sliderMarkup()) assert.deepEqual([limits[id],defaults[id]],[+max,+value]);
@@ -851,6 +869,19 @@ test('Damaged, outdated and incomplete data fall back to the defaults',async()=>
   assert.deepEqual(look(await startApp({saved:stored(wrong)})),first);
   const {settings}=await startApp({saved:stored({...wrong,scene:'Hive',glow:20})});
   assert.deepEqual(plain(settings.values),{...plain(settings.constructor.defaults),scene:'Hive',glow:20});
+});
+
+test('V cycles through the dance modes, and a saved Stage falls back to Auto',async()=>{
+  const app=await startApp({saved:{...stored({...custom,dance:'Stage'}),'luma-warning-accepted':'yes'}});
+  assert.deepEqual(look(app).dance,[6,'Auto']);
+  assert.equal(app.show.scene,6); // The other saved settings still apply.
+  const names=['Solo','Mirrors','Pop','Trio','Haze','Off','Auto'];
+  for(const name of names) {
+    app.fire('keydown',{key:'v'});
+    assert.equal(app.$('#dance').textContent,name);
+    app.fire('pagehide');
+    assert.deepEqual(look(await startApp({saved:app.saved})).dance,look(app).dance);
+  }
 });
 
 test('With blocked or full storage the settings still work until the page closes',async()=>{
