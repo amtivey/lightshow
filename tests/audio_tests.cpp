@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <numbers>
+#include <set>
 
 using namespace luma;
 using Microsoft::WRL::ComPtr;
@@ -307,8 +308,42 @@ static void testDanceLight() {
     puts("Dancer light beats, fades, silence and palette changes passed");
 }
 
+// Keep these cases in step with the Auto tests in sequence.test.mjs.
+static void testAuto() {
+    struct Case { float intensity; int gap; std::set<int> expected; };
+    const Case cases[]{{.2f,0,{1,5}},{.8f,0,{1,2,3,5}},{.2f,207,{1,2,3,4,5}},{.8f,207,{1,2,3,4,5}}};
+    for (const auto& test : cases) {
+        DanceDirector director;
+        Dynamics d;
+        d.elapsed=4;
+        d.intensity=test.intensity;
+        std::set<int> seen;
+        int picks=0, last=0;
+        for (int i=0;i<20000;++i) {
+            int before=director.peak+director.groove;
+            d.dropAge=test.gap && i%test.gap==0 ? 0.f : 8.f;
+            director.advance(.1f,.5f,d,true);
+            if (director.peak+director.groove==before) continue;
+            assert(director.mode!=last);
+            last=director.mode;
+            seen.insert(last);
+            ++picks;
+        }
+        assert(seen==test.expected && picks>100);
+    }
+    DanceDirector pop;
+    pop.mode=3;
+    pop.phase=7.9f;
+    Dynamics drop;
+    drop.elapsed=2;
+    drop.dropAge=0;
+    assert(pop.advance(.01f,.5f,drop,true) && pop.mode==3);
+    puts("Auto uses every mode, never picks one twice in a row and keeps Pop on a drop");
+}
+
 int main(int argc, char**) {
     testTiming();
+    testAuto();
     DanceCast cast;
     std::minstd_rand rng(42);
     DanceCast pop;
@@ -339,7 +374,7 @@ int main(int argc, char**) {
     }
     assert(directions==63);
     int seen=0;
-    for (int mode : {1,3,6}) {
+    for (int mode : {1,3,5}) {
         cast.enter(mode,rng);
         seen |= 1<<cast.solo;
         int selected=cast.solo;
@@ -348,7 +383,7 @@ int main(int argc, char**) {
     }
     assert(seen==7);
     int previous=cast.solo;
-    cast.advance(6,1,true,false,rng);
+    cast.advance(5,1,true,false,rng);
     assert(cast.solo!=previous);
     assert(cast.previous==previous && cast.morph>0);
     cast.advance(4,.1f,true,true,rng);
@@ -360,9 +395,9 @@ int main(int argc, char**) {
     cast.advance(4,.25f,false,false,rng);
     assert(cast.rotation==1 && cast.crossing==0);
     assert(cast.together==0);
-    cast.advance(5,1,true,true,rng);
+    cast.advance(4,1,true,true,rng);
     assert(cast.together==0);
-    cast.advance(5,5,true,true,rng);
+    cast.advance(4,5,true,true,rng);
     assert(cast.together==8 && cast.leader!=first);
     cast.enter(1,rng);
     assert(cast.together==0 && cast.rotation==0);
@@ -401,7 +436,7 @@ int main(int argc, char**) {
     fx.advance(2,.5f,true,loud,music,11);
     fx.advance(.25f,.5f,false,loud,music,11.5);
     assert(fx.sample(11.5)==10.5 && fx.sample(11.5,.125)==10.625);
-    for (int mode : {1,7}) {
+    for (int mode : {1,6}) {
         Show dance;
         dance.dancers=mode;
         dance.dancerShare=1;

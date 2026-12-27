@@ -148,7 +148,7 @@ class App {
                 break;
             case reset:
                 show.sensitivity = show.motion = show.glow = show.psychedelia = 1;
-                show.dancers = 7;
+                show.dancers = 6;
                 show.dancerShare = .5f;
                 show.director = {};
                 show.cast={};
@@ -159,10 +159,10 @@ class App {
                 ui.menu = adjust;
                 break;
             case dancers: {
-                constexpr int order[]{0,7,1,2,3,4,5,6};
+                constexpr int order[]{0,6,1,2,3,4,5};
                 auto current=std::find(std::begin(order),std::end(order),show.dancers)-std::begin(order);
-                show.dancers = index ? order[(current + 8 + index) % 8] : 0;
-                if (show.dancers==7) show.director={};
+                show.dancers = index ? order[(current + 7 + index) % 7] : 0;
+                if (show.dancers==6) show.director={};
                 show.cast.enter(show.danceMode(),show.rng);
                 ui.menu = prior;
                 break;

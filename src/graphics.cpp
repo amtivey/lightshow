@@ -288,7 +288,7 @@ void Graphics::render(const Show& show) {
             }
             if (mode==3) stencil->PopAxisAlignedClip();
         };
-        bool group=mode==4 || mode==5;
+        bool group=mode==4;
         int solo=mode==2 ? 2 : show.cast.solo;
         bool useStage=mode!=3 && solo==1 && cast.morph<=0;
         float ratio=float(target.w)/float(target.h);
