@@ -64,7 +64,9 @@ static int run() {
     // A rainbow overlay can hide a correct palette in the constant buffer.
     show.paused = true;
     show.mirror.select(5,true);
-    for (int id : {tidal,ember}) {
+    // Solo, Trio and Haze must not cover it with a colour of their own either.
+    for (int mode : {0,1,4,6}) for (int id : {tidal,ember}) {
+        show.dancers=mode;
         show.setPalette(id);
         gfx.render(show);
         gfx.readPixels([id](BYTE* pixels, UINT pitch, UINT w, UINT h) {
@@ -77,6 +79,7 @@ static int run() {
             assert(id==tidal ? green>red*1.2 : red>green*1.2);
         });
     }
+    show.dancers=0;
     puts("Tidal and Ember retain their dominant colors after post-processing");
     show.setPalette(tidal);
     show.setPalette(followMusic);

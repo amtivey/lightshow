@@ -402,6 +402,20 @@ struct DanceCast {
     }
 };
 
+// Cycle the three brighter palette stops behind the dark silhouettes.
+// Keep the timing in sync with web/sequence.js.
+struct DanceLight {
+    int from=2, to=2;
+    float progress=1;
+    void advance(float dt, bool hit) {
+        progress=std::min(1.f,progress+dt/.8f);
+        if (!hit || progress<1) return;
+        from=to;
+        to=to==4 ? 2 : to+1;
+        progress=0;
+    }
+};
+
 struct Show {
     int scene = 0, palette = tidal, colorChoice = followMusic;
     Mood mood;
@@ -417,6 +431,13 @@ struct Show {
     DanceDirector director;
     DanceEffects danceFX;
     DanceCast cast;
+    DanceLight light;
+    // Read both ends from the live palette so its own fade can run independently.
+    Color danceLight() const {
+        float u=light.progress*light.progress*(3-2*light.progress);
+        auto a=colors[light.from], b=colors[light.to];
+        return {std::lerp(a.r,b.r,u),std::lerp(a.g,b.g,u),std::lerp(a.b,b.b,u)};
+    }
     int danceMode() const { return dancers==7 ? director.mode : dancers; }
     float danceOpacity() const { return dancers && dancerShare>0 ? director.opacity : 0.f; }
     float danceStrength() const { return psychedelia*sensitivity; }
@@ -483,6 +504,7 @@ struct Show {
         float power=0;
         for (float level:signal.levels) power+=level*level;
         rhythm.advance(dt,clock.period,beat,std::sqrt(power),dynamics.reference);
+        light.advance(dt,beat && rhythm.quiet==0);
         bool danceDrop=director.advance(dt,clock.period,dynamics,rhythm.active,dancerShare,dancers);
         if (motion>0) cast.advance(danceMode(),dt/clock.period,beat,danceDrop,rng);
         else cast.enter(danceMode(),rng);

@@ -23,6 +23,7 @@ struct Frame {
     float psychedelia, oldMirror, newMirror, blend;
     float intensity, burst, dropAge, dancers;
     float danceOpacity, danceBlur, tileScale, ripple;
+    Color danceLight;
 };
 // Each pair of characters represents a 12-bit quarter-pixel coordinate.
 // The last two characters per vertex store signed rig offsets around 32.
@@ -87,7 +88,7 @@ void silhouette(ID2D1Factory* factory, ID2D1RenderTarget* target, ID2D1Brush* br
     target->FillGeometry(shape.Get(),brush);
 }
 #include "unison.h"
-static_assert(sizeof(Frame) == 448);
+static_assert(sizeof(Frame) == 464);
 }
 
 void drawCreditDancer(ID2D1RenderTarget* target, ID2D1Brush* brush, int dancer,
@@ -241,6 +242,7 @@ void Graphics::render(const Show& show) {
     cb.danceBlur=show.danceBlur();
     cb.tileScale=float(show.cast.tileScale());
     cb.ripple=float(show.cast.ripple);
+    cb.danceLight=show.danceLight();
     cb.dancers = float(mode);
     if (mode) {
         stencil->BeginDraw();

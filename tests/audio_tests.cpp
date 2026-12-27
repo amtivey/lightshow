@@ -252,6 +252,61 @@ static void testTiming() {
     puts("Shuffle, 8/16/32 beats, two-beat fades, pause and resume passed");
 }
 
+// Keep these cases in step with the dancer light tests in sequence.test.mjs.
+static void testDanceLight() {
+    auto same=[](Color a, Color b) {
+        return std::abs(a.r-b.r)<1e-5f && std::abs(a.g-b.g)<1e-5f && std::abs(a.b-b.b)<1e-5f;
+    };
+    auto middle=[](Color a, Color b) { return Color{(a.r+b.r)/2,(a.g+b.g)/2,(a.b+b.b)/2}; };
+    Signal input{};
+    auto play=[&](Show& show, float dt, bool beat, float level) {
+        input.levels[0]=level;
+        input.beats+=beat;
+        show.advance(input,dt);
+    };
+    {
+        Show show;
+        show.setPalette(prism);
+        show.cycle=false;
+        const auto& stops=palettes[prism].stops;
+        play(show,1,true,.002f);  // Too quiet to count as a hit.
+        play(show,1,false,.1f);   // Loud, but no beat.
+        assert(same(show.danceLight(),stops[2]));
+        play(show,.01f,true,.1f);
+        assert(same(show.danceLight(),stops[2]));
+        play(show,.4f,true,.1f);  // A hit during the fade doesn't restart it.
+        assert(same(show.danceLight(),middle(stops[2],stops[3])));
+        play(show,.41f,false,0);
+        assert(same(show.danceLight(),stops[3]));
+        for (int i=0;i<500;++i) play(show,.01f,false,0);
+        assert(same(show.danceLight(),stops[3]));
+        play(show,.1f,true,.1f);
+        play(show,.81f,false,.1f);
+        assert(same(show.danceLight(),stops[4]));
+        play(show,.1f,true,.1f);
+        play(show,.81f,false,.1f);
+        assert(same(show.danceLight(),stops[2]));
+    }
+    {
+        // Both ends of a beat fade follow a palette change.
+        Show show;
+        show.cycle=false;
+        play(show,.01f,true,.1f);
+        show.setPalette(midnight);
+        play(show,.4f,false,0);
+        assert(show.colorProgress<1);
+        assert(same(show.danceLight(),middle(show.colors[2],show.colors[3])));
+        play(show,.6f,false,0);
+        assert(same(show.danceLight(),palettes[midnight].stops[3]));
+        show.paused=true;
+        for (int id=0;id<paletteCount;++id) {
+            show.setPalette(id);
+            assert(same(show.danceLight(),palettes[id].stops[3]));
+        }
+    }
+    puts("Dancer light beats, fades, silence and palette changes passed");
+}
+
 int main(int argc, char**) {
     testTiming();
     DanceCast cast;
@@ -373,6 +428,7 @@ int main(int argc, char**) {
         play(.12f,true,120);
         assert(!dance.danceOpacity());
     }
+    testDanceLight();
     for (int rate : {44100, 48000, 96000}) testBands(rate);
     if (argc > 1) {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
