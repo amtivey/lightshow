@@ -48,11 +48,16 @@ def run(*args, cwd='/', log=None, account=user):
                GIT_TERMINAL_PROMPT='0')
     return subprocess.run(args, **identity, cwd=cwd, env=env, check=True, timeout=60,
                           stdin=subprocess.DEVNULL, stdout=log or subprocess.PIPE,
-                          stderr=log, text=True).stdout
+                          stderr=log or subprocess.PIPE, text=True).stdout
 
 
 def head():
-    ref = run('git', 'ls-remote', '--exit-code', repo, 'refs/heads/main', account='nobody')
+    try:
+        ref = run('git', 'ls-remote', '--exit-code', repo, 'refs/heads/main', account='nobody')
+    except (OSError, subprocess.SubprocessError) as error:
+        # One line, because the job can fail like this every minute.
+        reason = str(getattr(error, 'stderr', None) or error).strip().splitlines()[0]
+        raise ValueError(f"Can't read main from GitHub: {reason}")
     if not re.fullmatch(r'[0-9a-f]{40}\trefs/heads/main\n', ref):
         raise ValueError('Invalid main ref')
     return ref[:40]
@@ -72,6 +77,21 @@ def page(path, owner=None):
         return data
 
 
+def optional(path, owner=None):
+    try:
+        return page(path, owner)
+    except FileNotFoundError:
+        return None
+
+
+def put(path, data, version_path, version, mode=0o600):
+    # In between there is no version.json, rather than the one of another page.
+    version_path.unlink(missing_ok=True)
+    replace(path, data, mode)
+    if version:
+        replace(version_path, version, mode)
+
+
 def install(folder):
     web = Path(folder) / 'lightshow'
     if not web.is_absolute() or web.resolve() != web or not web.parent.is_dir():
@@ -84,16 +104,17 @@ def install(folder):
             sys.exit(f'Need a writable plain directory: {directory}')
     if lib.exists() and (lib.stat().st_uid != os.geteuid() or lib.stat().st_mode & 0o022):
         sys.exit(f'Unsafe ownership or permissions: {lib}')
-    state = ('site', 'deploy.py', 'log', 'attempt', 'live', 'previous', 'previous-sha')
-    for path in [cron, web / 'index.html'] + [lib / name for name in state]:
+    state = ('site', 'deploy.py', 'log', 'attempt', 'live', 'previous', 'previous-sha',
+             'previous-version')
+    for path in [cron, web / 'index.html', web / 'version.json'] + [lib / name for name in state]:
         if path.is_symlink() or (path.exists() and not path.is_file()):
             sys.exit(f'Not a plain file: {path}')
         if path.parent == lib and path.exists():
             info = path.stat()
             if info.st_uid != os.geteuid() or info.st_mode & 0o022 or info.st_nlink != 1:
                 sys.exit(f'Unsafe state file: {path}')
-    if (web / 'index.html').exists():
-        page(web / 'index.html')
+    optional(web / 'index.html')
+    optional(web / 'version.json')
     if (lib / 'site').exists() and (lib / 'site').read_text() != str(web):
         sys.exit('Already installed for another web root')
     try:
@@ -108,8 +129,8 @@ def install(folder):
         sys.exit('Need Git on the cron PATH')
     try:
         head()  # Check Git, network and main before creating anything.
-    except (OSError, subprocess.SubprocessError, ValueError):
-        sys.exit("Can't read main from GitHub")
+    except ValueError as error:
+        sys.exit(str(error))
     script = Path(__file__).read_bytes()
     if not test:
         try:
@@ -142,38 +163,43 @@ def build(sha):
                         ('git', 'checkout', '-q', '--detach', sha),
                         ('node', '--test', 'tests/sequence.test.mjs'), ('node', 'web.mjs', '--pack')]:
             run(*command, cwd=work, log=sys.stderr)
-        return page(Path(work) / 'Luma.html', uid)
+        return page(Path(work) / 'Luma.html', uid), optional(Path(work) / 'version.json', uid)
 
 
 def deploy(action):
     if action == '--remove':
         cron.unlink(missing_ok=True)
         # Keep the log. deploy.py goes last, so an interrupted removal can be repeated.
-        for name in ('attempt', 'live', 'previous', 'previous-sha', 'site', 'deploy.py'):
+        for name in ('attempt', 'live', 'previous', 'previous-sha', 'previous-version', 'site', 'deploy.py'):
             (lib / name).unlink(missing_ok=True)
         return
     target = Path((lib / 'site').read_text()) / 'index.html'
     if target.parent.resolve() != target.parent:
         raise ValueError('Site directory changed')
+    target_version = target.parent / 'version.json'
     live = lib / 'live'
     previous = lib / 'previous'
+    previous_version = lib / 'previous-version'
     if action == '--back':
         if not previous.exists():
             sys.exit('No previous page')
         sha = (lib / 'previous-sha').read_text().strip()
-        data = page(previous)
+        data, version = page(previous), optional(previous_version)
     else:
-        sha = head()
+        try:
+            sha = head()
+        except ValueError as error:
+            sys.exit(f'{time.ctime()} {error}')
         attempt = lib / 'attempt'
         if attempt.exists() and attempt.read_text() == sha:
             return
         replace(attempt, sha.encode())
         print(time.ctime(), 'Building', sha, flush=True)
-        data = build(sha)
+        data, version = build(sha)
         if target.exists():
-            replace(previous, page(target))
+            put(previous, page(target), previous_version, optional(target_version))
             replace(lib / 'previous-sha', live.read_bytes() if live.exists() else b'manual\n')
-    replace(target, data, 0o644)
+    put(target, data, target_version, version, 0o644)
     replace(live, (sha + '\n').encode())
     print(time.ctime(), 'Live:', sha)
 
