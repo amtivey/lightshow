@@ -216,6 +216,7 @@ test('All three traced performances decode into closed paths and wrap in either 
     assert.deepEqual(draw(frames,-.24),draw(frames,15.76));
     assert.deepEqual(draw(frames,0),draw(frames,16));
   }
+  assert.equal(new Set([studioFrames,stageFrames,windowFrames].map(frames=>JSON.stringify(draw(frames,0)))).size,3);
 });
 
 test('All dancer modes require audible recurring beats and stop on quiet or sustained audio',()=>{
@@ -459,9 +460,9 @@ test('Pop shuffles six directions and radial ripples reverse symmetrically',()=>
   assert.equal(slot(0,0,3,2,4),5);
 });
 
-test('Auto keeps Pop on a drop, locks mixed tiles to one pose and restores delays',()=>{
+test('Auto keeps Pop on a drop, snaps each tile’s own dancer onto one beat and restores delays',()=>{
   const show=new Sequence(16,colors);
-  Object.assign(show,{dancers:6,time:0,glow:0,danceBeat:4});
+  Object.assign(show,{dancers:6,time:0,danceBeat:4});
   Object.assign(show.director,{mode:3,phase:7.9});
   show.director.advance(.01,.5,{elapsed:2,dropAge:0},true);
   assert.equal(show.danceMode,3);
@@ -470,26 +471,40 @@ test('Auto keeps Pop on a drop, locks mixed tiles to one pose and restores delay
   const ctx={save(){},restore(){},clearRect(){},translate(){},scale(){},beginPath(){},rect(){},clip(){}};
   const document={createElement:()=>({getContext:()=>ctx})};
   const render=runInNewContext(source('dance.js')+`
-    silhouette=(ctx,clip,t)=>samples.push([t,0]);
-    function unison(ctx,id,clip,leader,t,v,follow){samples.push([t,follow,leader]);}
+    silhouette=(ctx,clip,t)=>samples.push({id:[windowFrames,stageFrames,studioFrames].indexOf(clip),t,alpha:ctx.globalAlpha});
     dancerMask()`,{samples,document});
   const cast=show.cast;
-  cast.advance(3,.1,true,true);
-  render(show,16/9);
-  assert.equal(samples.length,6);
-  assert.ok(samples.every(([t])=>t===4));
-  assert.equal(samples.filter(([,f,id])=>f===1 && id===cast.solo).length,4);
-  cast.advance(3,2.5,false,false);
-  samples.length=0;
-  render(show,16/9);
-  assert.deepEqual([...samples.at(-1)],[3.75,.5,cast.solo]);
-  cast.advance(3,.5,false,false);
-  samples.length=0;
-  render(show,16/9);
-  assert.deepEqual([...samples.at(-1)],[3.5,0]);
+  cast.enter(3);
+  // Any other way to draw a tile, such as a morph, throws here.
+  for(const psychedelia of [0,1]) for(const mixed of [true,false]) for(let solo=0;solo<3;solo++) {
+    Object.assign(show,{psychedelia,glow:1});
+    show.danceFX.trail=.8;
+    Object.assign(cast,{solo,popPhrase:mixed ? 0 : 1,morph:.42});
+    const tiles=delay=>{
+      samples.length=0;
+      render(show,16/9);
+      assert.equal(samples.length,psychedelia ? 18 : 6);
+      samples.forEach(({id,t,alpha},i)=>{
+        const slot=i%6, first=samples[i-slot];
+        assert.equal(id,mixed ? (solo+slot)%3 : solo,'Tile '+slot+' left her own footage');
+        assert.equal(alpha,first.alpha,'Tile '+slot+' fades');
+        assert.ok(Math.abs(first.t-t-slot*delay)<1e-9,'Tile '+slot+' is off the beat');
+      });
+      assert.equal(samples.at(-6).t,4);
+      assert.equal(samples.at(-6).alpha,1);
+    };
+    cast.advance(3,.1,true,true);
+    tiles(0);
+    cast.advance(3,2,false,false);
+    tiles(0);
+    cast.advance(3,.5,false,false);
+    tiles(.05);
+    cast.advance(3,.5,false,false);
+    tiles(.1);
+  }
 });
 
-test('Group drops alternate eight beats of unison with independent routines',()=>{
+test('Every other big drop starts an eight-beat group part with one lane change',()=>{
   const show=new Sequence(16,colors);
   const cast=show.cast;
   cast.advance(3,.1,true,true);
@@ -497,7 +512,6 @@ test('Group drops alternate eight beats of unison with independent routines',()=
   cast.advance(4,.1,true,false);
   assert.equal(cast.together,0);
   cast.advance(4,.1,true,true);
-  const first=cast.leader;
   assert.equal(cast.together,8);
   cast.advance(4,7.75,true,false);
   assert.equal(cast.together,.25);
@@ -509,7 +523,6 @@ test('Group drops alternate eight beats of unison with independent routines',()=
   assert.equal(cast.together,0);
   cast.advance(4,5,true,true);
   assert.equal(cast.together,8);
-  assert.notEqual(cast.leader,first);
   cast.enter(1);
   assert.equal(cast.together,0);
   assert.equal(cast.rotation,0);
@@ -532,28 +545,8 @@ test('Dancer effects respect Psychedelia, Sensitivity and Glow',()=>{
   assert.equal(show.danceBlur+show.danceTrail,0);
 });
 
-test('Recorded tracks wrap on the video loop and retain distinct costumes',()=>{
-  const code=['dance','pose','window','unison','steps'].map(n=>source(n+'.js')).join('\n');
-  const {unison,recordedPose,clips}=runInNewContext(code+'\n;({unison,recordedPose,clips:[windowFrames,stageFrames,studioFrames]})');
-  for(let id=0;id<3;id++) {
-    assert.deepEqual(recordedPose(id,-.25),recordedPose(id,15.75));
-    assert.notDeepEqual(recordedPose(id,0),recordedPose(id,4));
-  }
-  for(let phrase=0;phrase<3;phrase++) for(let step=0;step<=16;step++) {
-    const outlines=clips.map((clip,id)=>{
-      const points=[];
-      const ctx={beginPath(){},closePath(){},fill(){},arc(){},
-        lineTo(x,y){assert.ok(Number.isFinite(x+y));points.push([x,y]);}};
-      unison(ctx,id,clip,phrase,step+.03,0);
-      assert.ok(points.length>50);
-      return JSON.stringify(points);
-    });
-    assert.equal(new Set(outlines).size,3);
-  }
-});
-
 test('Extended hands stay inside the mask through every lane rotation',()=>{
-  const code=['dance','pose','window','unison','steps'].map(n=>source(n+'.js')).join('\n');
+  const code=['dance','pose','window'].map(n=>source(n+'.js')).join('\n');
   let origin,scale;
   const ctx={save(){origin=undefined;},restore(){},clearRect(){},beginPath(){},closePath(){},fill(){},arc(){},
     ellipse(){},stroke(){},translate(x){origin=x;},scale(x){scale=x;},moveTo(x){this.lineTo(x);},
@@ -567,10 +560,10 @@ test('Extended hands stay inside the mask through every lane rotation',()=>{
   const show=new Sequence(16,colors);
   show.time=0;
   show.dancers=4;
-  for(let leader=0;leader<3;leader++) for(let rotation=0;rotation<3;rotation++) {
+  for(let rotation=0;rotation<3;rotation++) {
     for(let together=8;together>0;together-=.125) {
       show.danceBeat=4*(8-together);
-      Object.assign(show.cast,{leader,rotation,together});
+      Object.assign(show.cast,{rotation,together});
       draw(show,16/9);
     }
   }
@@ -579,19 +572,20 @@ test('Extended hands stay inside the mask through every lane rotation',()=>{
 // Draws Trio and lists who was drawn in which lane, trails first and the dancers last.
 function trioFrames(show) {
   const drawn=[],rings=[];
-  let x,center;
+  let x,y,scale;
   const ctx={save(){},restore(){},clearRect(){},beginPath(){},fill(){},arc(){},moveTo(){},lineTo(){},stroke(){},
-    ellipse(cx,cy,r){rings.push(r);},translate(v){x=v;},scale(s){center=x+180*s;}};
+    ellipse(cx,cy,r){rings.push(r);},translate(...v){[x,y]=v;},scale(s){scale=s;}};
   const document={createElement:()=>({getContext:()=>ctx})};
-  const add=(id,leader,follow)=>{
+  const add=(id,beat,motion)=>{
+    const center=x+180*scale;
     const lane=[184,480,776].findIndex(lane=>Math.abs(lane-center)<=30);
     assert.notEqual(lane,-1,'Dancer '+id+' is between lanes at '+center);
     const last=drawn.at(-1);
-    drawn.push({id,lane,leader,follow,alpha:ctx.globalAlpha,layer:last ? last.layer+(id<last.id) : 0});
+    drawn.push({id,lane,beat,motion,x,y,scale,alpha:ctx.globalAlpha,layer:last ? last.layer+(id<last.id) : 0});
   };
+  // Any way to draw a dancer other than her own footage throws here.
   const draw=runInNewContext(source('dance.js')+`
-    silhouette=(ctx,clip)=>add([windowFrames,stageFrames,studioFrames].indexOf(clip));
-    function unison(ctx,id,clip,leader,beat,variation,follow){add(id,leader,follow);}
+    silhouette=(ctx,clip,beat,motion)=>add([windowFrames,stageFrames,studioFrames].indexOf(clip),beat,motion);
     dancerMask()`,{document,add});
   return ()=>{
     drawn.length=rings.length=0;
@@ -606,37 +600,26 @@ function trioFrames(show) {
       return [...used][0];
     });
     assert.equal(new Set(lanes).size,3,'Two dancers share a lane');
-    return {lanes,layers,dancers,rings:rings.slice()};
+    return {lanes,layers,drawn:drawn.slice(),rings:rings.slice()};
   };
 }
 
-test('Followers blend into the leader’s moves in their own lanes, then back to their own footage',()=>{
+test('Every Trio dancer and trail keeps her own footage and size through a drop, in every lane order',()=>{
   const show=new Sequence(16,colors);
-  Object.assign(show,{time:0,dancers:4});
+  Object.assign(show,{time:0,dancers:4,danceBeat:5.3});
+  show.danceFX.trail=.8;
   const frame=trioFrames(show);
-  for(const psychedelia of [0,1]) for(let leader=0;leader<3;leader++) {
+  for(const psychedelia of [0,1]) for(let rotation=0;rotation<3;rotation++) {
     show.psychedelia=psychedelia;
-    show.cast.leader=leader;
-    const follow=together=>{
+    Object.assign(show.cast,{rotation,together:0});
+    const alone=frame().drawn;
+    assert.deepEqual(alone.map(d=>d.id),psychedelia ? [0,1,2,0,1,2,0,1,2] : [0,1,2]);
+    assert.ok(alone.every(d=>d.scale===1));
+    assert.ok(alone.slice(-3).every(d=>d.beat===5.3));
+    for(let together=8;together>0;together-=1/16) {
       show.cast.together=together;
-      const {dancers}=frame();
-      assert.ok(dancers.every(d=>d.id!==leader || d.follow===undefined),'The leader left her footage');
-      const copies=dancers.filter(d=>d.follow!==undefined);
-      assert.ok(copies.every(d=>d.leader===leader));
-      if(!copies.length) return 0;
-      assert.equal(copies.length,2);
-      assert.equal(copies[0].follow,copies[1].follow);
-      return copies[0].follow;
-    };
-    assert.equal(follow(8),0);
-    let last=0;
-    for(let together=8;together>=0;together-=1/64) {
-      const amount=follow(together);
-      assert.ok(Math.abs(amount-last)<.06,'The followers jump at '+together);
-      if(together<=7.5 && together>=.75) assert.equal(amount,1);
-      last=amount;
+      assert.deepEqual(frame().drawn,alone,'The dancers change at '+together);
     }
-    assert.equal(last,0);
   }
 });
 
@@ -645,9 +628,9 @@ test('Trio and its trails keep three separate lanes, and change them in one step
   Object.assign(show,{time:0,dancers:4});
   show.danceFX.trail=.8;
   const {cast}=show, frame=trioFrames(show);
-  for(const psychedelia of [0,.5,1]) for(let leader=0;leader<3;leader++) for(let rotation=0;rotation<3;rotation++) {
+  for(const psychedelia of [0,.5,1]) for(let rotation=0;rotation<3;rotation++) {
     show.psychedelia=psychedelia;
-    Object.assign(cast,{mode:4,leader,rotation,together:8});
+    Object.assign(cast,{mode:4,rotation,together:8});
     let {lanes}=frame(), radius=Infinity;
     assert.deepEqual(lanes,[0,1,2].map(id=>(id+rotation)%3));
     while(cast.together>0) {

@@ -254,9 +254,9 @@ void Graphics::render(const Show& show) {
         float amount=std::min(1.f,.32f+show.sensitivity*(.57f*d.intensity+.46f*d.burst));
         auto smooth=[](float v){return v*v*(3-2*v);};
         auto ease=[&](float v){return smooth(std::clamp(v,0.f,1.f));};
-        float follow=ease(mode==3 ? cast.tileSync : cast.unison());
-        int leader=mode==3 ? cast.solo : cast.leader;
-        auto draw = [&](Clip clip,float x,float y,float scale, double lag, int layer,float alpha,int id=-1,int slot=0) {
+        // A drop closes the delay between Pop tiles, then the ripple returns.
+        double delay=.1*(1-ease(cast.tileSync));
+        auto draw = [&](Clip clip,float x,float y,float scale, double lag, int layer,float alpha,int slot=0) {
             auto transform=D2D1::Matrix3x2F::Scale(scale,scale)*D2D1::Matrix3x2F::Translation(x,y);
             if (mode==3) {
                 float left=320.f*(slot%3), top=270.f*(slot/3);
@@ -268,17 +268,9 @@ void Graphics::render(const Show& show) {
             // Premultiplied mask channels carry the lead, Solo echo and trails.
             ink->SetColor(D2D1::ColorF(layer==0 ? 1.f : 0.f,layer==1 ? 1.f : 0.f,
                                       layer==2 ? 1.f : 0.f,alpha));
-            double beat=(strength>0 && show.motion>0 ? fx.sample(show.danceBeat,lag) : show.danceBeat)-slot*.1*(1-follow);
+            double beat=(strength>0 && show.motion>0 ? fx.sample(show.danceBeat,lag) : show.danceBeat)-slot*delay;
             double wave=.62*std::sin(beat*2.09+show.time*.16)+.38*std::sin(beat*3.14159265+show.time*.22);
-            if (id>=0 && id!=leader && follow>0) {
-                if (follow<1) {
-                    ink->SetOpacity(1-follow);
-                    silhouette(drawing.Get(),stencil.Get(),ink.Get(),clip,beat,amount*float(wave));
-                }
-                ink->SetOpacity(follow);
-                unison(drawing.Get(),stencil.Get(),ink.Get(),id,leader,beat,amount*float(wave)*6,follow);
-                ink->SetOpacity(1);
-            } else if ((mode==3 || id<0) && cast.morph>0 && strength>0) {
+            if (cast.morph>0 && strength>0) {
                 int from=mode==3 ? cast.tileDancer(slot,true) : cast.previous;
                 morphPose(drawing.Get(),stencil.Get(),ink.Get(),clips[from],clip,beat,smooth(1-cast.morph/.42f));
             } else {
@@ -296,14 +288,11 @@ void Graphics::render(const Show& show) {
         float x=480-180*zoom, y=(zoom-1)*(useStage ? -172.f : -72.f);
         auto formation = [&](double lag,int layer,float alpha) {
             if (mode==3) {
-                for (int slot=0;slot<6;++slot) {
-                    int id=cast.tileDancer(slot);
-                    draw(clips[id],x,y,zoom,lag,layer,alpha,id,slot);
-                }
+                for (int slot=0;slot<6;++slot) draw(clips[cast.tileDancer(slot)],x,y,zoom,lag,layer,alpha,slot);
             } else if (group) {
                 for (int id=0;id<3;++id) {
-                    auto place=cast.place(id,follow);
-                    draw(clips[id],place.x,place.y,place.scale,lag,layer,alpha,id);
+                    auto place=cast.place(id);
+                    draw(clips[id],place.x,place.y,1,lag,layer,alpha);
                 }
             } else {
                 draw(clips[solo],x,y,zoom,lag,layer,alpha);

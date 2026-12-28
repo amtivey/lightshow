@@ -4,6 +4,119 @@
 #include <cassert>
 using namespace luma;
 
+// Trio and Pop must draw every dancer and trail from her own footage. This paints
+// the expected outlines straight from the recordings and compares them with the frame.
+static void testOwnFootage(Graphics& gfx) {
+    Show show;
+    show.paused=true;
+    show.director.opacity=1;
+    show.weights={1e-6f}; // Nothing visible behind the dancers.
+    show.dynamics.intensity=0;
+    show.dynamics.burst=-.32f/.46f; // Cancels the sway, so the outlines are exactly the recorded ones.
+    show.danceFX.trail=1;
+    enum { background, dancer, trail };
+    auto classes=[&] {
+        std::vector<int> result;
+        gfx.readPixels([&](BYTE* pixels, UINT pitch, UINT w, UINT h) {
+            for (UINT y=0; y<h; ++y) for (UINT x=0; x<w; ++x) {
+                const BYTE* bgra=pixels+y*pitch+x*4;
+                result.push_back(std::max({bgra[0],bgra[1],bgra[2]})<25 ? dancer : bgra[0]>bgra[2]+30 ? trail : background);
+            }
+        });
+        return result;
+    };
+    // Compares the parts of a grid that "id" gives a dancer. "paint" draws her at a delay in beats.
+    auto check=[&](int cols, int rows, auto id, auto paint) {
+        gfx.render(show);
+        auto actual=classes();
+        auto* target=gfx.overlay();
+        ComPtr<ID2D1SolidColorBrush> brush;
+        checkHR(target->CreateSolidColorBrush(D2D1::ColorF(0,0,1),&brush));
+        float w=1280.f/cols, h=720.f/rows;
+        target->BeginDraw();
+        target->SetTransform(D2D1::Matrix3x2F::Identity());
+        target->Clear(D2D1::ColorF(1,1,1));
+        for (double lag : {.34,.16,0.}) {
+            if (lag>0 && show.psychedelia==0) continue;
+            brush->SetColor(lag>0 ? D2D1::ColorF(0,0,1) : D2D1::ColorF(0,0,0));
+            for (int cell=0;cell<cols*rows;++cell) if (id(cell)>=0) paint(target,brush.Get(),cell,lag);
+        }
+        checkHR(target->EndDraw());
+        auto expected=classes();
+        for (int cell=0;cell<cols*rows;++cell) {
+            if (id(cell)<0) continue;
+            int seen[3]{}, wrong=0;
+            for (int y=int(cell/cols*h)+4; y<int((cell/cols+1)*h)-4; ++y)
+                for (int x=int(cell%cols*w)+4; x<int((cell%cols+1)*w)-4; ++x) {
+                    int at=y*1280+x, want=expected[at];
+                    // Skip the soft edges.
+                    bool inside=true;
+                    for (int step : {-2*1280,-2,2,2*1280}) inside&=expected[at+step]==want;
+                    if (!inside) continue;
+                    ++seen[want];
+                    wrong+=actual[at]!=want;
+                }
+            assert(seen[dancer]>w*h/50);
+            assert(show.psychedelia==0 || seen[trail]>0);
+            assert(wrong<=seen[dancer]/100);
+        }
+    };
+
+    show.dancers=show.cast.mode=4;
+    show.colors.fill({1,1,1});
+    for (float psychedelia : {0.f,1.f}) for (int rotation=0;rotation<3;++rotation)
+        for (float together : {0.f,8.f,7.8f,7.5f,4.f,1.01f,1.f,.75f,.36f}) {
+            // The rings and the flare light up the trails.
+            if (psychedelia>0 && together>0 && together<=1) continue;
+            show.psychedelia=psychedelia;
+            show.cast.rotation=rotation;
+            show.cast.together=together;
+            show.danceBeat=2.3+rotation*5+together;
+            check(3,1,[&](int lane){ return (lane+3-rotation)%3; },
+                [&](ID2D1RenderTarget* target, ID2D1Brush* brush, int lane, double lag) {
+                    int id=(lane+3-rotation)%3;
+                    auto place=show.cast.place(id);
+                    drawCreditDancer(target,brush,id,show.danceBeat-lag,(place.x+180)*4/3,360+place.y*4/3,720);
+                });
+        }
+    puts("Every Trio dancer and trail keeps her own footage in every lane order");
+
+    // Two of these colours give dark dancers on light tiles, and those tiles cover all six delays.
+    show.dancers=show.cast.mode=3;
+    show.colors={{{1,1,1},{1,1,1},{},{},{}}};
+    show.cast.ripple=0;
+    show.cast.soloBeats=3;
+    std::minstd_rand rng(1);
+    for (float psychedelia : {0.f,1.f}) for (int phrase : {0,3}) for (int solo=0;solo<3;++solo) {
+        show.psychedelia=psychedelia;
+        show.cast.popPhrase=phrase;
+        show.cast.solo=solo;
+        show.cast.morph=.42f;
+        show.danceBeat=4.1+solo*4;
+        show.cast.advance(3,.1f,false,true,rng);
+        for (auto [beats,delay] : {std::pair{0.f,0.},std::pair{2.f,0.},std::pair{.5f,.05},std::pair{.5f,.1}}) {
+            show.cast.advance(3,beats,false,false,rng);
+            auto slot=[](int cell){ return (cell%6+cell/6*2)%6; };
+            auto id=[&](int cell) {
+                int color=(cell%6+cell/6*3)%5;
+                return color<3 ? -1 : phrase==0 ? (solo+slot(cell))%3 : solo;
+            };
+            check(6,4,id,[&](ID2D1RenderTarget* target, ID2D1Brush* brush, int cell, double lag) {
+                // Tiles show the dancer at 1.44 times her size and mirror every other tile.
+                float x=(cell%6+.5f)*1280/6, y=(cell/6+.5f)*180, zoom=1.44f/3;
+                float flip=(cell%6+cell/6*3)%2 ? -1.f : 1.f;
+                target->PushAxisAlignedClip({x-640.f/6,y-90,x+640.f/6,y+90},D2D1_ANTIALIAS_MODE_ALIASED);
+                target->SetTransform(D2D1::Matrix3x2F::Scale(flip,1,{x,y}));
+                drawCreditDancer(target,brush,id(cell),show.danceBeat-lag-slot(cell)*delay,
+                    x,y+(270*1.44f-.44f*72-270)/3,540*zoom);
+                target->SetTransform(D2D1::Matrix3x2F::Identity());
+                target->PopAxisAlignedClip();
+            });
+        }
+    }
+    puts("Every Pop tile and trail keeps its own dancer's footage through a drop");
+}
+
 static int run() {
     Graphics gfx(nullptr);
     gfx.resize(1280, 720);
@@ -82,10 +195,9 @@ static int run() {
     puts("Tidal and Ember retain their dominant colors after post-processing");
     // Every lane must hold a dark silhouette throughout Trio's group part.
     show.dancers=4;
-    for (float psychedelia : {0.f,1.f}) for (int leader=0;leader<3;++leader) for (int rotation=0;rotation<3;++rotation)
+    for (float psychedelia : {0.f,1.f}) for (int rotation=0;rotation<3;++rotation)
         for (float together : {0.f,7.5f,7.f,4.f,1.01f,1.f,.75f}) {
             show.psychedelia=psychedelia;
-            show.cast.leader=leader;
             show.cast.rotation=rotation;
             show.cast.together=together;
             gfx.render(show);
@@ -98,6 +210,7 @@ static int run() {
                 for (UINT count : dark) assert(count>w*h/50);
             });
         }
+    testOwnFootage(gfx);
     show.psychedelia=1;
     show.cast={};
     show.dancers=0;
