@@ -53,15 +53,40 @@ The job is silent when all is well. It sends one message if:
 
 ## Release
 
-Only Mat does this, after trying the test version:
+Only Mat decides on a release, after trying the test version. He runs the script himself, or Hermes runs it after he asks for that release in a chat and agrees to the plan. Kanban workers and scheduled jobs never release; the script refuses to run in them. That guards against mistakes. It is not a security barrier, because agents use Mat's GitHub account.
 
-1. Open a [pull request from `dev` to `main`](https://github.com/amtivey/lightshow/compare/main...dev).
-2. Tick the box to bypass the rules. GitHub otherwise asks for a review by someone else.
-3. Choose **Create a merge commit**, and merge. The rules for `main` don't allow squash or rebase.
+It needs Node 22 or newer, Git and `gh`, logged in as Mat. It works on what is on GitHub, in a scratch checkout, so your own checkout and uncommitted work stay as they are. Run it from an up-to-date checkout, so that you have the newest script.
+
+```sh
+node scripts/release.mjs          # 1.0.0 to 1.0.1
+node scripts/release.mjs minor    # to 1.1.0
+node scripts/release.mjs major    # to 2.0.0
+```
+
+It stops if there is nothing new on `dev` or the web tests fail. Otherwise it shows the new version, the commit of `dev` and the changelist: the titles of the pull requests merged into `dev` since the last merge into `main`. Answer `y` to release, `e` to edit the list, or anything else to stop. Up to here nothing is pushed.
+
+After `y` it commits the version and `CHANGELOG.md` to `dev`, merges a pull request from `dev` to `main` with a merge commit, and creates the GitHub release `v<version>`. The merge uses `--admin`, because the rules for `main` ask for a review by someone else. The live page follows in about five minutes.
+
+### In a chat with Hermes
+
+A chat can't answer in a terminal, so it takes two commands. The first shows the plan and the command for the second:
+
+```sh
+node scripts/release.mjs --plan                        # or: minor --plan
+node scripts/release.mjs --release <dev> --main <main>  # only after Mat's OK
+```
+
+If Mat edited the list, Hermes saves it to a file, one `- ` line per change, and adds `--notes <file>`. The second command stops if `dev` or `main` has moved since the plan.
+
+### If it breaks off
+
+Run it again (in a chat: the plan, then the release). It finishes the same release: the version is not raised twice, and there is no second pull request or release. If more was merged into `dev` before `main` got the release, it is added to the list of the same version.
+
+The version is in `web/index.html`, `src/luma.rc` and the top of `CHANGELOG.md`. The script changes all three and stops if they differ.
 
 ## The live version
 
-Only Mat promotes `dev` to `main`, with a merge commit. Merging the installer doesn't switch it on. After that merge, do the following once on the web server, **outside Hermes**.
+`main` gets a new version only by a [release](#release). Merging the installer into `main` doesn't switch it on. After that merge, do the following once on the web server, **outside Hermes**.
 
 ### Install
 
