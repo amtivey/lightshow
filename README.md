@@ -50,11 +50,11 @@ Install Visual Studio with the Desktop development with C++ workload and Windows
 
 ## Publishing
 
-Send all work PRs to `dev`, the default branch, for human testing. `main` is live at [virtualarenas.com/lightshow](https://virtualarenas.com/lightshow/). Only Mat merges `dev` into `main`, with a merge commit, never a squash. See [hosting](docs/hosting.md) for setup and rollback.
+Send all work PRs to `dev`, the default branch, for human testing. `main` is live at [virtualarenas.com/lightshow](https://virtualarenas.com/lightshow/). Only Mat decides on a release: `node scripts/release.mjs` raises the version, adds the changes to [`CHANGELOG.md`](CHANGELOG.md), merges `dev` into `main` with a merge commit and publishes a GitHub release. He runs it himself, or Hermes runs it after he asks for that release in a chat and agrees to the plan. Kanban workers and scheduled jobs never release. See [release](docs/hosting.md#release), and [hosting](docs/hosting.md) for setup and rollback.
 
 `node web.mjs --pack` writes the two files to publish: `Luma.html`, as the site’s `index.html`, and then `version.json` next to it. Always publish both from the same build.
 
-- **Version:** to raise it, edit `app-version` in `web/index.html`. It is nowhere else.
+- **Version:** the release script raises it, in `app-version` in `web/index.html`, in `src/luma.rc` and in `CHANGELOG.md`.
 - **Build:** `--pack` puts the short commit in both files. It is `dev` with uncommitted changes in `web/` or `web.mjs`, in a copy without Git, and on the local server (`node web.mjs`).
 - **Cache headers:** the web server should send `Cache-Control: no-cache` with the page and `no-store` with `version.json`, as the local server does. Scripts and styles are inside the page, so they can’t be out of date by themselves. See [the nginx rules](docs/hosting.md#cache-headers).
 
@@ -62,6 +62,7 @@ Send all work PRs to `dev`, the default branch, for human testing. `main` is liv
 
 - `node --test tests/sequence.test.mjs` checks the web timing, dynamics, shuffle logic, saved settings and the refresh offer.
 - `node --test tests/version.test.mjs` checks the version and build in the page and `version.json`.
+- `node --test tests/release.test.mjs` checks the release script with local Git repos and a stand-in for `gh`.
 - `bash tests/dev-page.sh` checks the job that puts `dev` online for testing. See [hosting](docs/hosting.md).
 - `build.cmd test` checks native audio analysis and sequencing.
 - `build.cmd render` renders test frames offscreen.
