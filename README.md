@@ -36,8 +36,6 @@ Once every three 16-beat Pop phrases, the grid doubles on beats three, four and 
 
 Psychedelia scales dancer blur, trails and the contraction pulse. Set it to zero to disable those effects, stutters, reversals and solo morphs. Trio still changes lanes at the end of its group part. Glow controls trail and echo brightness. Sensitivity scales the response to sound. Motion changes playback speed. The duration of the group formation follows the song tempo.
 
-After regenerating the contours, run `python tools/steps.py build/pose.task` to rebuild `web/steps.js` for both renderers. The tracker measures the traced frames, including the loop transitions. It smooths occlusions and samples each 16-beat loop at 256 points. Side-on poses and hidden limbs are estimates.
-
 Bass drops repeat a quarter-beat slice. Strong beats can briefly reverse playback or repeat the slice, with a cooldown between edits. The dancers resume together on the next beat. Kicks leave fading trails, and treble and bass bursts soften the edges.
 
 ## Dance footage
@@ -77,6 +75,5 @@ The MIT licence does **not** cover the dancer outlines and movement data traced 
 
 - `web/pose.js`
 - `web/window.js`
-- `web/steps.js`
 
 `Luma.html` and `Luma.exe` contain copies of this data, which stay under the Pexels licence too.

@@ -346,11 +346,9 @@ static std::array<int,3> trioLanes(const DanceCast& cast) {
     std::array<int,3> lanes{};
     int used=0;
     for (int id=0;id<3;++id) {
-        auto place=cast.place(id,std::clamp(cast.unison(),0.f,1.f));
-        float center=place.x+180*place.scale;
+        float center=cast.place(id).x+180;
         lanes[id]=int(std::round((center-184)/296));
         assert(std::abs(center-184-296*lanes[id])<=30);
-        assert(place.scale==1 || (id!=cast.leader && place.scale>=.88f && place.scale<1));
         used|=1<<lanes[id];
     }
     assert(used==7);
@@ -360,27 +358,20 @@ static std::array<int,3> trioLanes(const DanceCast& cast) {
 // Keep these cases in step with the Trio tests in sequence.test.mjs.
 static void testTrio() {
     std::minstd_rand rng(42);
-    for (int leader=0;leader<3;++leader) for (int rotation=0;rotation<3;++rotation) {
+    for (int rotation=0;rotation<3;++rotation) {
         DanceCast cast;
         cast.mode=4;
-        cast.leader=leader;
         cast.rotation=rotation;
         cast.together=8;
         auto lanes=trioLanes(cast);
         for (int id=0;id<3;++id) assert(lanes[id]==(id+rotation)%3);
-        float last=0;
         while (cast.together>0) {
             bool flare=cast.together>1 && cast.together<=1+1.f/32;
             cast.advance(4,1.f/32,false,false,rng);
             // All three change lanes in the one step that starts the flare.
             if (flare) for (int& lane : lanes) lane=(lane+1)%3;
             assert(trioLanes(cast)==lanes);
-            float follow=std::clamp(cast.unison(),0.f,1.f);
-            assert(std::abs(follow-last)<.08f);
-            if (cast.together<=7.5f && cast.together>=.75f) assert(follow==1);
-            last=follow;
         }
-        assert(last==0);
     }
     // A real drop, chosen by hand and by Auto.
     for (int dancers : {4,6}) for (float psychedelia : {0.f,1.f}) {
@@ -436,10 +427,17 @@ int main(int argc, char**) {
     for (int phrase=0;phrase<6;++phrase) {
         grid.enter(3,rng);
         directions |= 1<<grid.ripple;
+        // A drop never changes who dances in a tile.
+        auto ownDancers=[&,solo=grid.solo]{
+            for (int slot=0;slot<6;++slot) assert(grid.tileDancer(slot)==(phrase%2==0 ? (solo+slot)%3 : solo));
+        };
+        ownDancers();
         grid.advance(3,.1f,true,true,rng);
-        assert(grid.tileSync==3);
+        assert(grid.tileSync==3 && grid.morph==0);
+        ownDancers();
         grid.advance(3,2.5f,false,false,rng);
         assert(grid.tileSync==.5f);
+        ownDancers();
         grid.enter(1,rng);
         assert(grid.tileSync==0);
     }
@@ -458,7 +456,6 @@ int main(int argc, char**) {
     assert(cast.solo!=previous);
     assert(cast.previous==previous && cast.morph>0);
     cast.advance(4,.1f,true,true,rng);
-    int first=cast.leader;
     assert(cast.together==8);
     cast.advance(4,7.75f,false,false,rng);
     assert(cast.together==.25f);
@@ -469,7 +466,7 @@ int main(int argc, char**) {
     cast.advance(4,1,true,true,rng);
     assert(cast.together==0);
     cast.advance(4,5,true,true,rng);
-    assert(cast.together==8 && cast.leader!=first);
+    assert(cast.together==8);
     cast.enter(1,rng);
     assert(cast.together==0 && cast.rotation==0);
     Show sliders;

@@ -336,25 +336,21 @@ struct DanceEffects {
 
 // Clip IDs follow the left-to-right order of the independent formation.
 struct DanceCast {
-    int mode=0, solo=1, leader=1, soloBeats=0;
+    int mode=0, solo=1, soloBeats=0;
     int previous=1, rotation=0;
     float morph=0;
-    Shuffle soloBag, leadBag;
+    Shuffle soloBag;
     float together=0;
     bool skipDrop=false;
 
-    // Followers ease into the leader's moves and back out as this passes 0 to 1.
-    float unison() const { return std::min((8-together)/.45f,together/.72f); }
     // A Trio dancer and her trails always stand in her current lane.
-    struct Place { float x, y, scale; };
-    Place place(int id, float follow) const {
-        float shrink=id==leader ? 0.f : id==2 ? .12f : .05f;
-        float scale=1-follow*shrink;
+    struct Place { float x, y; };
+    Place place(int id) const {
         // Leave room for fully extended wrists at the edges of the mask.
         float center=184.f+296*((id+rotation)%3);
         if (id==2) center=std::clamp(center,212.f,746.f);
         if (id==0) center=std::max(208.f,center);
-        return {center-180*scale,514-(id==0 ? 508.f : 514.f)*scale,scale};
+        return {center-180,id==0 ? 6.f : 0.f};
     }
 
     bool single() const { return mode==1 || mode==3 || mode==5; }
@@ -405,10 +401,7 @@ struct DanceCast {
             together=std::max(0.f,before-beats);
             if (before>1 && together<=1) rotation=(rotation+1)%3;
             if (drop) {
-                if (!skipDrop && together==0) {
-                    leader=leadBag.pick(leadBag.first ? -1 : leader,3,rng);
-                    together=8;
-                }
+                if (!skipDrop && together==0) together=8;
                 skipDrop=!skipDrop;
             }
         }
