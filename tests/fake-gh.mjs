@@ -42,6 +42,9 @@ childProcess.execFileSync = (command, args, options) => {
     if (!pr) fail('no open pull request '+args[2]);
     if (!args.includes('--merge') || !args.includes('--admin') || args.includes('--delete-branch'))
       fail('wrong flags: '+args.join(' '));
+    const advance = branch => git('update-ref','refs/heads/'+branch,
+      git('commit-tree',branch+'^{tree}','-p',branch,'-m','Concurrent change'));
+    if (state.moveBeforeMerge) advance('main');
     const head = git('rev-parse', pr.head), base = git('rev-parse', pr.base);
     if (option('--match-head-commit') !== head) fail('Head branch was modified');
     const merge = git('commit-tree', git('merge-tree','--write-tree',base,head),
@@ -49,6 +52,7 @@ childProcess.execFileSync = (command, args, options) => {
     git('update-ref','refs/heads/'+pr.base,merge,base);
     pr.state = 'merged';
     pr.mergeCommit = {oid:merge};
+    if (state.moveAfterMerge) advance(state.moveAfterMerge);
   } else if (name === 'release view') {
     if (!state.releases[args[2]]) fail('release not found');
     output = JSON.stringify({url:state.releases[args[2]].url});

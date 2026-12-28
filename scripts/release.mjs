@@ -4,6 +4,7 @@
 // Everything it needs to finish a release that broke off is in Git and on GitHub:
 // the commit "Release v<version>" on dev, whether main has it, and whether the release exists.
 import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
@@ -14,8 +15,8 @@ import {parseArgs} from 'node:util';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const live = 'https://virtualarenas.com/lightshow/';
 const usage = `node scripts/release.mjs [patch|minor|major]           ask in the terminal
-node scripts/release.mjs [patch|minor|major] --plan    only show the plan
-node scripts/release.mjs [patch|minor|major] --release <dev> --main <main> [--notes <file>]
+node scripts/release.mjs [patch|minor|major] --plan [--notes <file>]    only show the plan
+node scripts/release.mjs [patch|minor|major] --release <dev> --main <main> --confirm <fingerprint> [--notes <file>]
                                                        release the plan that was shown`;
 
 class Stop extends Error {}
@@ -37,7 +38,7 @@ function fetch() {
 }
 function unmoved(shown, now) {
   for (const branch of ['dev','main'])
-    if (!now[branch].startsWith(shown[branch]))
+    if (now[branch] !== shown[branch])
       stop(branch+' moved since the plan was shown: it was '+shown[branch]+', it is '+now[branch]+
         '. Nothing more was done. Run it again for a new plan.');
 }
@@ -152,11 +153,16 @@ function versionAt(commit) {
   return git('show',commit+':web/index.html').match(meta)[2];
 }
 
+// Publication can change the next action without moving either ref.
+function fingerprint({dev, main, version, started, merge, notes}) {
+  const action = merge ? 'publish' : started ? 'resume' : 'start';
+  return createHash('sha256').update(JSON.stringify([dev, main, version, action, merge, notes])).digest('hex');
+}
 function show(plan) {
   console.log('\nRelease v'+plan.version+
     (plan.merge ? ' is merged into main. It only needs to be published.' :
      plan.started ? ' has started. It goes on where it broke off.' : '')+
-    '\ndev:  '+plan.dev+'\nmain: '+plan.main+'\n\n'+plan.notes+'\n');
+    '\ndev:  '+plan.dev+'\nmain: '+plan.main+(plan.merge ? '\ntarget: '+plan.merge : '')+'\n\n'+plan.notes+'\n');
 }
 function readNotes(file) {
   const data = readFileSync(file);
@@ -202,8 +208,8 @@ function publish(plan) {
   const notesFile = join(scratch, 'notes.md');
   writeFileSync(notesFile, plan.notes+'\n');
   const tag = 'v'+plan.version;
+  unmoved(plan, fetch());
   if (!plan.merge) {
-    unmoved(plan, fetch());
     let head = plan.dev;
     if (!plan.started || changelog().notes !== plan.notes) {
       writeVersion(plan.version, plan.notes);
@@ -219,10 +225,11 @@ function publish(plan) {
     unmoved({dev:head, main:plan.main}, fetch());
     gh('pr','merge',String(pr),'--merge','--admin','--match-head-commit',head);
     console.log('Merged pull request #'+pr+' into main.');
-    const {main} = fetch();
-    plan.merge = git('rev-list','--first-parent','--parents',main).split('\n')
-      .map(line => line.split(' ')).find(([, , second]) => second === head)?.[0];
-    if (!plan.merge) stop('main has no merge of '+head+' yet. Run it again to publish '+tag+'.');
+    const {dev, main} = fetch();
+    if (dev !== head) stop('dev moved after the merge. Run it again to publish '+tag+'.');
+    if (git('show','-s','--format=%P',main) !== plan.main+' '+head)
+      stop('main moved unexpectedly or the merge is not visible yet. Check main before retrying '+tag+'.');
+    plan.merge = main;
   }
   gh('release','create',tag,'--target',plan.merge,'--title','Luma '+tag,'--notes-file',notesFile);
   console.log('\nReleased '+tag+'\nRelease: '+releaseUrl(plan.version)+'\nLive page: '+live+
@@ -231,34 +238,39 @@ function publish(plan) {
 
 async function main() {
   // Only Mat decides on a release. This guards against mistakes, it is no security barrier.
-  if (process.env.HERMES_KANBAN_TASK) stop('A kanban worker never releases.');
+  // Tool subprocesses can keep the workspace and branch but lose the task ID.
+  if (process.env.HERMES_KANBAN_TASK !== undefined || process.env.HERMES_KANBAN_WORKSPACE ||
+      process.env.HERMES_KANBAN_BRANCH) stop('A kanban worker never releases.');
   if (process.env.HERMES_CRON_SESSION) stop('A scheduled job never releases.');
   let args;
   try {
     args = parseArgs({allowPositionals:true, options:{plan:{type:'boolean'}, release:{type:'string'},
-      main:{type:'string'}, notes:{type:'string'}}});
+      main:{type:'string'}, confirm:{type:'string'}, notes:{type:'string'}}});
   } catch (error) { stop(error.message+'\n'+usage); }
   const {values, positionals:[kind, ...rest]} = args;
   const shown = values.release !== undefined && {dev:values.release, main:values.main};
   if (rest.length || kind && !['patch','minor','major'].includes(kind) || values.plan && shown ||
-      !shown && (values.main !== undefined || values.notes !== undefined) ||
-      shown && ![shown.dev, shown.main].every(sha => /^[0-9a-f]{7,40}$/.test(sha))) stop(usage);
+      !shown && (values.main !== undefined || values.confirm !== undefined || !values.plan && values.notes !== undefined) ||
+      shown && (!/^[0-9a-f]{64}$/.test(values.confirm) ||
+        ![shown.dev, shown.main].every(sha => /^[0-9a-f]{40}$/.test(sha)))) stop(usage);
 
   scratch = mkdtempSync(join(tmpdir(), 'luma-release-'));
   try {
     const plan = makePlan(kind, shown);
+    if (values.notes !== undefined) {
+      if (plan.merge) stop('v'+plan.version+' is already in main, so its list is fixed. Run it without --notes.');
+      plan.notes = readNotes(resolve(values.notes));
+    }
     if (values.plan) {
       show(plan);
       console.log('Nothing was changed. After a yes to this plan, run:\nnode scripts/release.mjs '+
-        (kind ? kind+' ' : '')+'--release '+plan.dev+' --main '+plan.main+
-        (plan.merge ? '' : '\nFor an edited list, add: --notes <file>'));
+        (kind ? kind+' ' : '')+'--release '+plan.dev+' --main '+plan.main+' --confirm '+fingerprint(plan)+
+        (values.notes !== undefined ? '\nAppend --notes with the same file as above.' :
+         plan.merge ? '' : '\nFor an edited list, preview again with --plan --notes <file>.'));
       return;
     }
     if (shown) {
-      if (values.notes !== undefined) {
-        if (plan.merge) stop('v'+plan.version+' is already in main, so its list is fixed. Run it without --notes.');
-        plan.notes = readNotes(resolve(values.notes));
-      }
+      if (values.confirm !== fingerprint(plan)) stop('The release plan changed. Run --plan again for approval.');
       show(plan);
     } else await ask(plan);
     publish(plan);

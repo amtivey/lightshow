@@ -77,6 +77,8 @@ function start(repo, args, env={}) {
   const clean = {...process.env, FAKE_GH:repo.state, TMPDIR:repo.temp, TEMP:repo.temp, TMP:repo.temp};
   // These tests may themselves run in a kanban worker or a scheduled job.
   delete clean.HERMES_KANBAN_TASK;
+  delete clean.HERMES_KANBAN_WORKSPACE;
+  delete clean.HERMES_KANBAN_BRANCH;
   delete clean.HERMES_CRON_SESSION;
   const child = spawn(process.execPath, ['--import', fake, join(repo.mat, 'scripts/release.mjs'), ...args],
     {cwd:repo.folder, env:{...clean, ...env}});
@@ -187,7 +189,9 @@ test('Showing the plan changes nothing', async t => {
   const before = [at(repo, 'dev'), at(repo, 'main')], state = readFileSync(repo.state, 'utf8');
   const {output, command} = await plan(repo, ['minor']);
   assert.match(output, /Release v1\.1\.0\ndev: /);
-  assert.deepEqual(command, ['minor','--release',before[0],'--main',before[1]]);
+  assert.deepEqual(command.slice(0,-1), ['minor','--release',before[0],'--main',before[1],'--confirm']);
+  assert.match(command.at(-1), /^[a-f0-9]{64}$/);
+  await stops(/--confirm/, repo, command.slice(0,-2), '');
   untouched(repo, before);
   assert.equal(readFileSync(repo.state, 'utf8'), state);
 });
@@ -220,12 +224,25 @@ for (const [name, data] of [
   ['in UTF-16, as PowerShell writes it', Buffer.from('\ufeff- Ein "Wort" ü\r\n- Two\r\n', 'utf16le')]])
   test('A chat releases the plan with an edited list '+name, async t => {
     const repo = setup(t);
-    const {command} = await plan(repo);
+    writeFileSync(join(repo.folder, 'list.md'), data);
+    const {command} = await plan(repo, ['--notes','list.md']);
+    writeFileSync(join(repo.folder, 'list.md'), 'Changed');
+    await stops(/plan changed/, repo, [...command, '--notes','list.md'], '');
     writeFileSync(join(repo.folder, 'list.md'), data);
     await ok(repo, [...command, '--notes','list.md'], '');
     released(repo, '1.0.1');
     assert.equal(gh(repo).releases['v1.0.1'].notes, '- Ein "Wort" ü\n- Two\n');
   });
+
+test('Chat approval does not cover a renamed PR or a different version', async t => {
+  const repo = setup(t);
+  const before = [at(repo, 'dev'), at(repo, 'main')];
+  const {command} = await plan(repo);
+  change(repo, state => state.prs.at(-1).title = 'Not shown');
+  await stops(/plan changed/, repo, command, '');
+  await stops(/plan changed/, repo, ['major', ...(await plan(repo)).command], '');
+  untouched(repo, before);
+});
 
 test('A chat releases nothing if dev or main moved since the plan', async t => {
   const repo = setup(t);
@@ -254,6 +271,37 @@ test('It stops if dev moves while Mat is asked', async t => {
   assert.equal(code, 1, output);
   assert.match(output, /dev moved since the plan was shown/);
   untouched(repo, before);
+});
+
+for (const branch of ['dev','main']) {
+  test('Publication retry checks '+branch+' after the prompt', async t => {
+    const repo = setup(t);
+    change(repo, state => state.broken = {'release create':'before'});
+    await stops(/connection lost/, repo);
+    const running = start(repo, []);
+    await running.see('[n]o: ');
+    const next = git(repo.origin, 'commit-tree',branch+'^{tree}','-p',branch,'-m','Late');
+    git(repo.origin, 'update-ref','refs/heads/'+branch,next);
+    running.input.end('y\n');
+    const {code, output} = await running.done;
+    assert.equal(code, 1, output);
+    assert.ok(output.includes(branch+' moved'), output);
+    assert.deepEqual(gh(repo).releases, {});
+  });
+
+  test('No publication if '+branch+' advances after merge', async t => {
+    const repo = setup(t);
+    change(repo, state => state.moveAfterMerge = branch);
+    await stops(new RegExp(branch+' moved'), repo);
+    assert.deepEqual(gh(repo).releases, {});
+  });
+}
+
+test('No publication if the merge used a different main parent', async t => {
+  const repo = setup(t);
+  change(repo, state => state.moveBeforeMerge = true);
+  await stops(/main moved/, repo);
+  assert.deepEqual(gh(repo).releases, {});
 });
 
 for (const call of ['pr create', 'pr merge', 'release create'])
@@ -294,6 +342,9 @@ test('A chat finishes a broken off release with a new plan', async t => {
   await ok(repo, command, '');
   assert.equal(gh(repo).releases['v1.0.1'].target, at(repo, 'main'));
   assert.ok(!gh(repo).releases['v1.0.1'].notes.includes('after this one'));
+  const before = [at(repo, 'dev'), at(repo, 'main'), gh(repo)];
+  await stops(/plan changed/, repo, command, '');
+  assert.deepEqual([at(repo, 'dev'), at(repo, 'main'), gh(repo)], before);
   await ok(repo);
   released(repo, '1.0.2');
 });
@@ -302,7 +353,8 @@ test('Work that reaches dev after a broken off push joins the same version', asy
   const repo = setup(t);
   writeFileSync(join(repo.folder, 'list.md'), '- Mat\'s words\n');
   change(repo, state => state.broken = {'pr merge':'before'});
-  await stops(/connection lost/, repo, [...(await plan(repo)).command, '--notes','list.md'], '');
+  const notes = ['--notes','list.md'];
+  await stops(/connection lost/, repo, [...(await plan(repo, notes)).command, ...notes], '');
   const line = merged(repo, 'Late');
   await stops(/Run it again without "major"/, repo, ['major']);
   assert.match((await plan(repo)).output, /v1\.0\.1 has started/);
@@ -346,8 +398,10 @@ test('Without a Git identity, as in a Hermes chat, the gh account signs the rele
 test('Kanban workers and scheduled jobs never release, a chat may', async t => {
   const repo = setup(t);
   const before = [at(repo, 'dev'), at(repo, 'main')];
-  for (const args of [[], ['--plan'], ['--release',before[0],'--main',before[1]]]) {
+  for (const args of [[], ['--plan'], (await plan(repo)).command]) {
     await stops(/A kanban worker never releases/, repo, args, 'y\n', {HERMES_KANBAN_TASK:'t_1'});
+    await stops(/A kanban worker never releases/, repo, args, 'y\n',
+      {HERMES_KANBAN_WORKSPACE:repo.folder, HERMES_KANBAN_BRANCH:'task/test'});
     await stops(/A scheduled job never releases/, repo, args, 'y\n', {HERMES_CRON_SESSION:'true'});
   }
   untouched(repo, before);

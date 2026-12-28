@@ -73,10 +73,12 @@ A chat can't answer in a terminal, so it takes two commands. The first shows the
 
 ```sh
 node scripts/release.mjs --plan                        # or: minor --plan
-node scripts/release.mjs --release <dev> --main <main>  # only after Mat's OK
+node scripts/release.mjs --release <dev> --main <main> --confirm <fingerprint>  # only after Mat's OK
 ```
 
-If Mat edited the list, Hermes saves it to a file, one `- ` line per change, and adds `--notes <file>`. The second command stops if `dev` or `main` has moved since the plan.
+Use the full commits and fingerprint printed by the preview. The script stops if either branch moves or the version, action, publication target or changelist changes. A command to finish publishing one version cannot start the next.
+
+If Mat edits the list, save it to a file, one `- ` line per change. Preview again with `--plan --notes <file>` and show Mat the revised plan. After his OK, use the new command and append `--notes <file>` with that same file. Once merged, the list is fixed.
 
 ### If it breaks off
 
