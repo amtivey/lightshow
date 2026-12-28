@@ -48,9 +48,9 @@ function dancerMask(canvasOnly=false) {
     const amount=Math.min(1,.32+show.sensitivity*(.57*d.intensity+.46*d.burst));
     const smooth=t=>t*t*(3-2*t);
     const ease=v=>smooth(Math.min(1,Math.max(0,v)));
-    const follow=mode===3 ? ease(cast.tileSync) : ease(Math.min((8-cast.together)/.45,cast.together/.72));
-    const leader=mode===3 ? cast.solo : cast.leader;
-    function draw(clip,x,y,scale,lag,layer,alpha,id=-1,slot=0) {
+    // A drop closes the delay between Pop tiles, then the ripple returns.
+    const delay=.1*(1-ease(cast.tileSync));
+    function draw(clip,x,y,scale,lag,layer,alpha,slot=0) {
       ctx.save();
       if(mode===3) {
         ctx.translate(slot%3*320,Math.floor(slot/3)*270);
@@ -65,17 +65,9 @@ function dancerMask(canvasOnly=false) {
       if (!canvasOnly) ctx.fillStyle=['#f00','#0f0','#00f'][layer];
       else ctx.fillStyle=layer===1 ? danceColor(show.danceLight,.36) : layer===2 ? '#79ecff' : '#100e16';
       if (canvasOnly && blur>.04) ctx.filter='blur('+(blur*(layer===2 ? 6 : 2.2)*(mode===3 ? .4 : 1))+'px)';
-      const beat=(strength>0 && show.motion>0 ? fx.sample(show.danceBeat,lag) : show.danceBeat)-slot*.1*(1-follow);
+      const beat=(strength>0 && show.motion>0 ? fx.sample(show.danceBeat,lag) : show.danceBeat)-slot*delay;
       const wave=.62*Math.sin(beat*2.09+show.time*.16)+.38*Math.sin(beat*Math.PI+show.time*.22);
-      if (id>=0 && id!==leader && follow>0) {
-        // Keep the independent clip running underneath the retargeted motion.
-        if(follow<1) {
-          ctx.globalAlpha=alpha*(1-follow);
-          silhouette(ctx,clip,beat,amount*wave);
-        }
-        ctx.globalAlpha=alpha*follow;
-        unison(ctx,id,clip,leader,beat,amount*wave*6,follow);
-      } else if ((mode===3 || id<0) && cast.morph>0 && strength>0) {
+      if (cast.morph>0 && strength>0) {
         const from=mode===3 ? cast.tileDancer(slot,true) : cast.previous;
         morphPose(ctx,clips[from],clip,beat,smooth(1-cast.morph/.42));
       } else {
@@ -90,20 +82,14 @@ function dancerMask(canvasOnly=false) {
     const x=480-180*zoom, y=(zoom-1)*(tight ? -172 : -72);
     function formation(lag,layer,alpha) {
       if(mode===3) {
-        for(let slot=0;slot<6;slot++) {
-          const id=cast.tileDancer(slot);
-          draw(clips[id],x,y,zoom,lag,layer,alpha,id,slot);
-        }
+        for(let slot=0;slot<6;slot++) draw(clips[cast.tileDancer(slot)],x,y,zoom,lag,layer,alpha,slot);
       } else if (mode===4) {
         for (let id=0;id<3;id++) {
           const lane=(id+cast.rotation)%3;
-          const shrink=id===cast.leader ? 0 : id===2 ? .12 : .05;
-          const scale=1-follow*shrink;
           // Leave room for fully extended wrists at the edges of the mask.
           const laneX=184+296*lane;
           const center=id===2 ? Math.max(212,Math.min(746,laneX)) : id===0 ? Math.max(208,laneX) : laneX;
-          const foot=id===0 ? 508 : 514;
-          draw(clips[id],center-180*scale,514-foot*scale,scale,lag,layer,alpha,id);
+          draw(clips[id],center-180,id===0 ? 6 : 0,1,lag,layer,alpha);
         }
       } else {
         draw(frames,x,y,zoom,lag,layer,alpha);

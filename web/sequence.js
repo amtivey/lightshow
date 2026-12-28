@@ -266,9 +266,7 @@ class DanceCast {
   previous=1;
   morph=0;
   rotation=0;
-  leader=1;
   soloBag=new Shuffle();
-  leadBag=new Shuffle();
   soloBeats=0;
   popPhrase=-1;
   rippleBag=new Shuffle();
@@ -321,10 +319,7 @@ class DanceCast {
       this.together=Math.max(0,before-beats);
       if (before>1 && this.together<=1) this.rotation=(this.rotation+1)%3;
       if (drop) {
-        if (!this.skipDrop && this.together===0) {
-          this.leader=this.leadBag.pick(this.leadBag.first ? -1 : this.leader,3);
-          this.together=8;
-        }
+        if (!this.skipDrop && this.together===0) this.together=8;
         this.skipDrop=!this.skipDrop;
       }
     }
