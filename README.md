@@ -26,7 +26,9 @@ Luma starts in **Auto** with **Dancers** at 50%. Press **V** or use **Adjustment
 
 Solo, Trio and Haze fade between colours in the active palette on audible beats. Solo’s echo follows the wash. In silence the fade finishes and the colour holds.
 
-**Dancers** controls screen time during rhythmic sections. At 0% you see patterns only. The default 50% gives roughly eight beats of dancers and eight of patterns. At 100% the dancers stay on while the beat holds. Moving the slider to a positive value from Off enables Auto. Bass drops can start a fresh phrase. Auto and manual modes both wait for three audible hits and fade out when the music gets quiet or the beat stops. The About portraits hold their poses during these breaks.
+**Dancers** controls screen time during rhythmic sections. At 0% you see patterns only. The default 50% gives roughly eight beats of dancers and eight of patterns. At 100% the dancers stay on while the beat holds. Moving the slider to a positive value from Off enables Auto. Bass drops can start a fresh phrase.
+
+Auto and hand-picked modes both wait for eight clearly audible hits on a steady 84–159 BPM beat. Fast hits can count at half speed (174 BPM becomes 87), but slow beats aren’t doubled. If the music stays quiet for 0.8 seconds, goes 2½ beats without a hit or loses its rhythm, the dancers fade back to patterns over 0.6 seconds. Switching audio sources also starts a fade. Your mode stays selected, ready for eight fresh hits. The About portraits hold their poses during these breaks.
 
 Solo, Haze and Pop shuffle through all three dancers on entry and morph between outlines every 16 detected beats. In Trio, the first big bass drop and every other one after it start an eight-beat group part. Rings contract while each dancer keeps her own moves in her own lane. On the eighth beat, the rings burst outward in a flare, and all three switch to new lanes in one step, without crossing. These changes also apply in Auto.
 

@@ -274,8 +274,8 @@ document.onfullscreenchange = () => {
 };
 const bars = Array.from({length:8},() => $('#meter').appendChild(document.createElement('i')));
 sound.changed = () => {
+  // Forget the old beat, but let the director fade the current dancers out.
   show.rhythm=new DanceRhythm();
-  show.director=new DanceDirector();
   if (sound.mode!=='idle') {
     show.dynamics=new Dynamics();
     show.mood=new Mood();
