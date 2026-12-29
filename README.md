@@ -18,7 +18,7 @@ Both versions default to **Follow music**. They estimate mood from sustained ene
 
 Press **S** for settings, **F** for fullscreen and **A** to toggle automatic scene changes. Run `node web.mjs --pack` to generate a standalone `Luma.html`.
 
-In the web app, press **T** or choose **Adjustments → Shuffle and Auto picks** to switch off scenes, dance modes and mirrors that you don’t want Luma to pick by itself. Everything is on at first, and you can still choose anything by hand. What is on screen stays until the next change.
+Press **T** or choose **Adjustments → Shuffle and Auto picks** to switch off scenes, dance modes and mirrors that you don’t want Luma to pick by itself. Everything is on at first, and you can still choose anything by hand. What is on screen stays until the next change.
 
 - **One on:** Luma goes to that scene or mirror and stays there. Dancers appear only in that mode.
 - **None on:** the current scene stays, and Auto shows no dancers or no mirrors.
@@ -54,6 +54,8 @@ To regenerate the contours, install Python with `mediapipe opencv-contrib-python
 ## Run on Windows
 
 Install Visual Studio with the Desktop development with C++ workload and Windows SDK. Run `build.cmd`, then launch `Luma.exe`. The native version uses Direct3D 11 and WASAPI loopback to follow playback on the selected output devices.
+
+The Windows version remembers only the shuffle and Auto picks, for your Windows account. **Adjustments → Reset** switches everything on again.
 
 ## Publishing
 

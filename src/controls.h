@@ -7,13 +7,28 @@ namespace luma {
 enum class Action {
     none, surface, pause, previous, next, scene, palette, adjust, fullscreen,
     device, minimize, maximize, close, selectScene, selectPalette, selectDevice,
-    cycle, slider, reset, scroll, dancers, mirror, cadence, about, footage, accept
+    cycle, slider, reset, scroll, dancers, mirror, cadence, about, footage, accept, picks, pick
 };
 struct Hit {
     Action action = Action::none;
     int index = 0;
     D2D1_RECT_F bounds{};
 };
+
+// Action::pick numbers the controls of the picks panel in Tab order:
+// for each group All on, All off and then its switches.
+enum { allOn = -2, allOff = -1 };
+struct PickControl { int group, item; };
+constexpr PickControl pickControl(int index) {
+    int group = 0;
+    for (; index >= int(pickGroups[group].names.size())+2; ++group) index -= int(pickGroups[group].names.size())+2;
+    return {group,index-2};
+}
+inline constexpr int pickControls = [] {
+    int n = 0;
+    for (auto& group : pickGroups) n += int(group.names.size())+2;
+    return n;
+}();
 
 class Controls {
     ComPtr<IDWriteFactory> factory;
@@ -42,6 +57,8 @@ class Controls {
     void warningPanel();
     void devices(const AudioState& audio);
     void settings(const Show& show, float x, float bottom);
+    void toggle(float x, float y, bool on);
+    void picksPanel(const Show& show, float x, float bottom);
 public:
     float scale = 1, mx = -1, my = -1;
     float idle = 0;
@@ -50,6 +67,7 @@ public:
     std::vector<Output> outputs;
     Output pinned;
     int offset = 0, page = 0;
+    int focus = -1; // The highlighted control in the picks panel.
     Controls();
     Hit at(float x, float y) const;
     void draw(ID2D1RenderTarget* target, const Show& show, const AudioState& audio,

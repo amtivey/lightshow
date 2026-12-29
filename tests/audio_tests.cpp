@@ -402,9 +402,247 @@ static void testTrio() {
     puts("Trio keeps three lanes through a drop and changes them in one step");
 }
 
+// Keep the cases for the picks in step with those in sequence.test.mjs.
+// Plays scene changes on the beat count, or at sections, and lists the scenes.
+static std::vector<int> scenePlay(Show& show, bool section, int n=200) {
+    std::vector<int> seen;
+    Signal input{};
+    input.beats=show.previous;
+    for (int i=0;i<n;++i) {
+        // Music that returns after a pause counts as a section change.
+        show.sections={};
+        if (section) show.sections.age=show.sections.silence=2;
+        show.clock.interval=section ? 32 : 1;
+        show.clock.anchored=true;
+        show.clock.age=0;
+        input.levels={.2f};
+        ++input.beats;
+        show.advance(input,.5f);
+        seen.push_back(show.scene);
+    }
+    return seen;
+}
+static unsigned setOf(const std::vector<int>& items) {
+    unsigned set=0;
+    for (int i : items) set|=1u<<i;
+    return set;
+}
+
+static void testScenePicks() {
+    for (bool section : {false,true}) {
+        // All of 0, 3 and 11 are one family, so sections can't always contrast.
+        for (unsigned on : {setOf({1,2,5,9}),setOf({0,3,11}),setOf({4,12}),everyPick(scenePicks)}) {
+            Show show;
+            show.setPicks(scenePicks,on);
+            auto seen=scenePlay(show,section);
+            assert(setOf(seen)==on);
+            for (size_t i=1;i<seen.size();++i) assert(seen[i]!=seen[i-1]);
+        }
+        // One on is reached once, and none on keeps the scene. Colours and mirrors still change.
+        for (auto [on,expected] : {std::pair{setOf({5}),5},std::pair{0u,7}}) {
+            Show show;
+            show.change(7,true);
+            show.setPalette(shuffleColors);
+            show.setPicks(scenePicks,on);
+            assert(show.scene==7);
+            scenePlay(show,section,1);
+            assert(show.scene==expected);
+            Signal rest{};
+            rest.beats=show.previous;
+            for (int i=0;i<20;++i) show.advance(rest,.1f);
+            assert(show.progress==1);
+            for (int i=0;i<20;++i) {
+                int palette=show.palette, fold=show.mirror.current;
+                scenePlay(show,section,1);
+                assert(show.scene==expected && show.progress==1 && show.weights[expected]==1);
+                assert(show.palette!=palette);
+                if (section) assert(show.mirror.current!=fold);
+            }
+        }
+    }
+    // A section change leaves the family if a scene that is on allows it.
+    Show show;
+    show.setPicks(scenePicks,setOf({0,3,8,11,1}));
+    int last=0;
+    for (int scene : scenePlay(show,true)) {
+        if (family[last]==0) assert(scene==1);
+        last=scene;
+    }
+    // Everything can still be chosen by hand, and a change starts a new round.
+    show.setPicks(scenePicks,setOf({2}));
+    assert(show.sceneBag.first && show.sceneBag.bag.empty());
+    for (int i=0;i<sceneCount;++i) {
+        show.change(i);
+        assert(show.scene==i);
+    }
+    puts("Shuffle keeps to the scenes that are on, with several, one and none on");
+}
+
+static void testDancePicks() {
+    // Every set of modes, including those that miss a whole list, and one or none.
+    for (unsigned on=0;on<=everyPick(dancePicks);++on)
+        for (auto [intensity,gap] : {std::pair{.2f,0},std::pair{.8f,0},std::pair{.2f,207},std::pair{.8f,207}}) {
+            DanceDirector director;
+            Dynamics d;
+            d.elapsed=4;
+            d.intensity=intensity;
+            int shown=0, mode=0;
+            for (int i=0;i<4000;++i) {
+                d.dropAge=gap && i%gap==0 ? 0.f : 8.f;
+                director.advance(.1f,.5f,d,true,.5f,6,on);
+                assert(!director.mode || (on>>(director.mode-1)&1));
+                shown+=director.mode && director.mode!=mode;
+                mode=director.mode;
+            }
+            assert(on ? shown>20 : shown==0);
+        }
+    Dynamics calm;
+    calm.elapsed=4;
+    calm.intensity=.2f;
+    calm.dropAge=8;
+    Dynamics drop=calm;
+    drop.dropAge=0;
+    // Without a mode from the list, go through the others in panel order.
+    DanceDirector order;
+    for (int mode : {2,3,4,2,3}) {
+        order.mode=0;
+        order.advance(.01f,.5f,calm,true,.5f,6,0b01110);
+        assert(order.mode==mode);
+    }
+    // With none on, the dancers finish, fade out and return when a mode is switched on.
+    for (float share : {.5f,1.f}) {
+        DanceDirector d;
+        auto play=[&](unsigned on, const Dynamics& now) { return d.advance(.5f,.5f,now,true,share,6,on); };
+        for (int i=0;i<4;++i) play(everyPick(dancePicks),calm);
+        int mode=d.mode;
+        for (int i=0;i<3;++i) play(0,calm);
+        assert(d.mode==mode && d.opacity==1); // Not cut off.
+        for (int i=0;i<8;++i) play(0,calm);
+        assert(d.opacity==(share==1 ? 1 : 0));
+        while (d.phase!=0) play(0,calm);
+        assert(d.opacity==0);
+        for (int i=0;i<40;++i) {
+            assert(!play(0,i%5 ? calm : drop));
+            assert(d.mode==0 && d.opacity==0);
+        }
+        while (d.phase!=2) play(0,calm);
+        play(0b01000,calm);
+        assert(d.mode==4 && d.phase==3 && d.opacity==1); // The count goes on.
+        // A mode chosen by hand shows even right after Auto had none to pick.
+        d={};
+        play(0,calm);
+        assert(d.leaving);
+        d.advance(.5f,.5f,calm,true,share,3,0);
+        assert(d.mode==3 && d.opacity==1);
+    }
+    // A drop keeps Pop only while it is on.
+    for (auto [on,expected] : {std::pair{0b11111u,3},std::pair{0b11011u,4},std::pair{0b00001u,1},std::pair{0u,3}}) {
+        DanceDirector d;
+        d.mode=d.last=3;
+        d.phase=3;
+        d.opacity=1;
+        assert(d.advance(.1f,.5f,drop,true,.5f,6,on)==(on!=0));
+        assert(d.mode==expected && (on ? d.opacity==1 : d.opacity<.8f && d.opacity>.6f));
+    }
+    // Show passes its switches on, and a mode chosen by hand ignores them.
+    for (int dancers : {6,2}) {
+        Show show;
+        show.dancers=dancers;
+        show.setPicks(dancePicks,0b10000);
+        Signal input{};
+        input.levels[0]=.12f;
+        bool danced=false;
+        for (int i=0;i<3000;++i) {
+            if (i%50==0) ++input.beats;
+            show.advance(input,.01f);
+            if (show.danceOpacity()<=0) continue;
+            danced=true;
+            assert(show.danceMode()==(dancers==6 ? 5 : 2));
+        }
+        assert(danced);
+    }
+    puts("Auto keeps to the dance modes that are on, with several, one and none on");
+}
+
+static void testMirrorPicks() {
+    // Bits follow the panel, and IDs the shader.
+    auto shown=[](unsigned on) {
+        std::set<int> ids;
+        for (int i=0;i<mirrorCount-2;++i) if (on>>i&1) ids.insert(mirrorIds[i+1]);
+        return ids;
+    };
+    for (bool section : {false,true}) for (unsigned on : {0b1000011u,0b0001100u,0b1010000u,0b0111111u,0b0000010u,0u}) {
+        Show show;
+        show.setPicks(mirrorPicks,on);
+        show.cycle=section; // Otherwise only the timer changes the mirror.
+        std::set<int> seen;
+        int last=0;
+        for (int i=0;i<400;++i) {
+            scenePlay(show,section,1);
+            int current=show.mirror.current;
+            if (section && std::popcount(on)>1) assert(current!=last);
+            last=current;
+            if (i>20) seen.insert(current);
+        }
+        assert(seen==(on ? shown(on) : std::set{9}));
+        assert(show.mirror.mode==0);
+    }
+    // At sections the usual ones come first, and staying doesn't cut a fade short.
+    Mirrors mirror;
+    mirror.select(0,false,0b1000101,0b11);
+    assert(mirror.current==1);
+    mirror.advance(.31f,false);
+    mirror.select(0,false,0b1);
+    assert(mirror.from==6 && mirror.current==1 && mirror.blend==.5f);
+    mirror.advance(1,false);
+    mirror.select(0,false,0b1);
+    assert(mirror.blend==1);
+    for (int i=1;i<mirrorCount;++i) {
+        mirror.select(i,false,0);
+        assert(mirror.current==mirrorIds[i]);
+    }
+    puts("Auto keeps to the mirrors that are on, with several, one and none on");
+}
+
+static void testStartAndSaving() {
+    for (int i=0;i<30;++i) {
+        Show show;
+        show.setPicks(scenePicks,setOf({2,13}));
+        show.setPicks(mirrorPicks,0b1000100);
+        show.start();
+        assert((show.scene==2 || show.scene==13) && show.progress==1 && show.weights[show.scene]==1 && show.weights[0]==0);
+        assert((show.mirror.current==4 || show.mirror.current==8) && show.mirror.blend==1 && show.mirror.mode==0);
+        Show none;
+        none.setPicks(scenePicks,0);
+        none.setPicks(mirrorPicks,0);
+        none.start();
+        assert(none.scene==0 && none.mirror.current==9 && none.mirror.blend==1 && none.mirror.mode==0);
+        Show held;
+        held.cycle=false;
+        held.setPicks(scenePicks,setOf({2}));
+        held.start();
+        assert(held.scene==0 && held.mirror.current==6);
+        Show all;
+        all.start();
+        assert(all.scene==0 && all.mirror.current==6);
+    }
+    for (int group : {scenePicks,dancePicks,mirrorPicks}) {
+        assert(namesOff(group,everyPick(group)).empty() && picksWithout(group,L"")==everyPick(group));
+        for (unsigned on=0;on<=everyPick(group);++on) assert(picksWithout(group,namesOff(group,on).c_str())==on);
+    }
+    assert(namesOff(dancePicks,0b10101)==std::wstring(L"Mirrors\0Trio\0",13));
+    // Unknown names are ignored and left out of the next save.
+    assert(picksWithout(dancePicks,L"Stage\0Haze\0Off\0haze\0Auto\0")==0b01111);
+    puts("Picks apply at the start and survive saving by name");
+}
+
 int main(int argc, char**) {
     testTiming();
     testAuto();
+    testScenePicks();
+    testDancePicks();
+    testMirrorPicks();
+    testStartAndSaving();
     testTrio();
     DanceCast cast;
     std::minstd_rand rng(42);
