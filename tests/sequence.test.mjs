@@ -871,7 +871,7 @@ async function startApp({saved={},hash='',storage,build,session={},fetch}={}) {
   const listen=(type,fn)=>(listeners[type]??=[]).push(fn);
   const element=()=>({
     style:{},dataset:{},classList:{add(){},remove(){},toggle(){}},open:false,
-    setAttribute(){},getAttribute(){},insertAdjacentHTML(){},replaceWith(){},pause(){},
+    setAttribute(){},getAttribute(){},insertAdjacentHTML(){},replaceWith(){},pause(){},focus(){},
     appendChild:child=>child,cloneNode:element,getContext:()=>({}),
     showModal(){assert.equal(this.open,false);this.open=true;},
     close(){this.open=false;this.onclose?.();}
@@ -901,11 +901,11 @@ async function startApp({saved={},hash='',storage,build,session={},fetch}={}) {
   };
   const scripts=[...source('index.html').matchAll(/<script src="([\w-]+\.js)">/g)].map(match=>source(match[1]));
   const {show,sound,...app}=runInNewContext(scripts.join('\n')+
-    '\n;({show,sound,sliders,settings,scene,palette,shuffle,chooseMirror,setDanceMode})',page);
+    '\n;({show,sound,sliders,settings,scene,palette,shuffle,chooseMirror,setDanceMode,pickGroups,setPicks})',page);
   sound.play=async file=>{played.push(file);};
   const settle=()=>new Promise(resolve=>setImmediate(resolve));
   await settle();
-  return {...app,$,show,sound,frames,played,saved,settle,session,timers,reloads,document:page.document,
+  return {...app,pickGroups:[...app.pickGroups],$,show,sound,frames,played,saved,settle,session,timers,reloads,document:page.document,
     fire(type,event={}) {
       for(const fn of listeners[type]) fn({preventDefault(){},target:{matches:()=>false,closest:()=>null},...event});
     }};
@@ -1012,7 +1012,8 @@ function look({$,show,sliders}) {
 const settingsIn=saved=>JSON.parse(saved['luma.settings']);
 const stored=values=>({'luma.settings':JSON.stringify({version:1,...values})});
 const custom={sensitivity:150,motion:40,glow:0,psychedelia:0,dancerShare:80,
-  dance:'Pop',mirror:'Lotus',scene:'Galaxy',palette:'Ember',shuffle:false,beats:32};
+  dance:'Pop',mirror:'Lotus',scene:'Galaxy',palette:'Ember',shuffle:false,beats:32,
+  scenesOff:['Silk','Torus'],danceOff:['Haze'],mirrorsOff:['Tiles']};
 
 test('The first visit starts with the defaults and saves nothing',async()=>{
   const app=await startApp();
@@ -1037,6 +1038,7 @@ test('Every setting comes back after a reload, in the picture and in its control
   app.chooseMirror(4);
   app.shuffle(false,32);
   for(const el of app.sliders) { el.value=String(custom[el.id]); el.oninput({}); }
+  for(const group of app.pickGroups) app.setPicks(group,custom[group.off]);
   assert.deepEqual(app.saved,{}); // The save waits for the last change.
   app.fire('pagehide');
   assert.deepEqual(settingsIn(app.saved),{version:1,...custom});
@@ -1118,6 +1120,267 @@ test('With blocked or full storage the settings still work until the page closes
     app.$('#reset').onclick();
     assert.equal(app.show.scene,0);
   }
+});
+
+// Plays scene changes on the beat count, or at sections, and lists the scenes.
+function scenePicks(show,section,n=200) {
+  Object.assign(show,{interval:1,anchored:true,sinceBeat:0});
+  show.sections.advance=()=>section;
+  return Array.from({length:n},()=>{ show.advance(.5,true,[.2,0,0,0,0,0]); return show.scene; });
+}
+
+test('Shuffle covers only the scenes that are on, on the count and at sections',()=>{
+  for(const section of [false,true]) {
+    // All of 0, 3 and 11 are one family, so sections can't always contrast.
+    for(const on of [[1,2,5,9],[0,3,11],[4,12]]) {
+      const show=new Sequence(16,colors);
+      show.scenesOn=on;
+      const seen=scenePicks(show,section);
+      assert.deepEqual([...new Set(seen)].sort((a,b)=>a-b),on);
+      seen.forEach((scene,i)=>assert.notEqual(scene,seen[i-1]));
+    }
+  }
+});
+
+test('A section change leaves the family if a scene that is on allows it',()=>{
+  const family=[0,1,2,0,3,2,4,3,0,1,1,0,4,2,3,1];
+  const show=new Sequence(16,colors);
+  show.scenesOn=[0,3,8,11,1];
+  let last=0;
+  for(const scene of scenePicks(show,true)) {
+    if(family[last]===0) assert.equal(scene,1);
+    last=scene;
+  }
+});
+
+test('One scene on is reached once and none on keeps the scene, while colours and mirrors change',()=>{
+  const Mirrors=runInNewContext(source('mirrors.js')+'\nMirrors');
+  for(const section of [false,true]) for(const [on,expected] of [[[5],5],[[],7]]) {
+    const show=new Sequence(16,colors);
+    show.mirror=new Mirrors();
+    show.transition(7,0);
+    show.advance(2,false);
+    show.scenesOn=on;
+    scenePicks(show,section,1);
+    assert.equal(show.scene,expected);
+    show.advance(2,false,section ? undefined : [.2,0,0,0,0,0]);
+    assert.equal(show.progress,1);
+    for(let i=0;i<20;i++) {
+      const {palette}=show, mirror=show.mirror.current;
+      scenePicks(show,section,1);
+      assert.equal(show.scene,expected);
+      assert.equal(show.progress,1); // No new fade.
+      assert.notEqual(show.palette,palette);
+      if(section) assert.notEqual(show.mirror.current,mirror);
+    }
+  }
+});
+
+// Lists Auto's picks, with a bass drop every gap steps.
+function dancePicks(on,intensity,gap=0,n=20000) {
+  const d=new Sequence(16,colors).director, picks=[];
+  let phase=Infinity, mode=0;
+  for(let i=0;i<n;i++) {
+    d.advance(.1,.5,{elapsed:4,dropAge:gap && i%gap===0 ? 0 : 8,intensity},true,.5,6,on);
+    if(d.mode && (d.mode!==mode || d.phase<phase)) picks.push(d.mode);
+    ({phase,mode}=d);
+  }
+  return picks;
+}
+
+test('Auto never picks a dance mode that is off, in calm, lively and drop-heavy music',()=>{
+  // Every set of modes, including those that miss a whole list, and one or none.
+  for(let set=0;set<32;set++) {
+    const on=[1,2,3,4,5].filter(mode=>set&1<<(mode-1));
+    for(const [intensity,gap] of [[.2,0],[.8,0],[.2,207],[.8,207]]) {
+      const picks=dancePicks(on,intensity,gap,4000);
+      assert.ok(picks.every(mode=>on.includes(mode)),on.join());
+      assert.equal(picks.length>20,on.length>0);
+    }
+  }
+  // Without a mode from the list, go through the others in panel order.
+  assert.deepEqual(dancePicks([2,3,4],.2).slice(0,5),[2,3,4,2,3]);
+});
+
+test('With no dance mode on the dancers finish, fade out and return when one is switched on',()=>{
+  const calm={elapsed:4,dropAge:8,intensity:.2}, drop={...calm,dropAge:0};
+  for(const share of [.5,1]) {
+    const d=new Sequence(16,colors).director;
+    const play=(beats,on,now=calm)=>d.advance(beats/2,.5,now,true,share,6,on);
+    for(let i=0;i<4;i++) play(1,[1,2,3,4,5]);
+    const {mode}=d;
+    for(let i=0;i<3;i++) play(1,[]);
+    assert.deepEqual([d.mode,d.opacity],[mode,1]); // Not cut off.
+    for(let i=0;i<8;i++) play(1,[]);
+    assert.equal(d.opacity,share===1 ? 1 : 0);
+    while(d.phase!==0) play(1,[]);
+    if(share===1) assert.equal(d.opacity,0);
+    for(let i=0;i<40;i++) {
+      assert.equal(play(1,[],i%5 ? calm : drop),false);
+      assert.deepEqual([d.mode,d.opacity],[0,0]);
+    }
+    while(d.phase!==2) play(1,[]);
+    play(1,[4]);
+    assert.deepEqual([d.mode,d.phase,d.opacity],[4,3,1]); // The count goes on.
+  }
+});
+
+test('A bass drop keeps Pop only while it is on',()=>{
+  const drop={elapsed:4,dropAge:0,intensity:.8};
+  for(const [on,expected] of [[[1,2,3,4,5],3],[[1,2,4,5],4],[[1],1]]) {
+    const d=Object.assign(new Sequence(16,colors).director,{mode:3,last:3,phase:3,opacity:1});
+    assert.equal(d.advance(.01,.5,drop,true,.5,6,on),true);
+    assert.equal(d.mode,expected);
+  }
+  const d=Object.assign(new Sequence(16,colors).director,{mode:3,last:3,phase:3,opacity:1});
+  assert.equal(d.advance(.1,.5,drop,true,.5,6,[]),false);
+  assert.ok(d.mode===3 && d.opacity>.6 && d.opacity<.8); // Fades as usual.
+});
+
+test('Auto keeps to the mirrors that are on, on the timer and at sections',()=>{
+  const Mirrors=runInNewContext(source('mirrors.js')+'\nMirrors');
+  const run=(on,section)=>{
+    const show=new Sequence(16,colors);
+    show.mirrorsOn=on;
+    show.mirror=new Mirrors();
+    show.sections.advance=()=>section;
+    return Array.from({length:300},()=>{
+      show.advance(.5,true,[.2,0,0,0,0,0]);
+      if(!section) show.mirror.advance(.5,true,false,on);
+      return show.mirror.current;
+    });
+  };
+  for(const section of [false,true]) {
+    for(const on of [[1,3,8],[4,5],[8,6],section ? [1,3,4,5,6,7] : [1,3,4,5,6,7,8]]) {
+      const seen=run(on,section).filter((id,i,all)=>i>20);
+      assert.deepEqual([...new Set(seen)].sort(),[...on].sort());
+      if(section) seen.forEach((id,i)=>assert.notEqual(id,seen[i-1]));
+    }
+    assert.ok(run([3],section).slice(20).every(id=>id===3));
+    assert.ok(run([],section).slice(20).every(id=>id===9));
+  }
+  // At sections the usual ones come first, and staying doesn't cut a fade short.
+  const mirror=new Mirrors();
+  mirror.select(0,false,[1,4,8],[1,3]);
+  assert.equal(mirror.current,1);
+  mirror.advance(.31,false);
+  mirror.select(0,false,[1]);
+  assert.deepEqual([mirror.from,mirror.current,mirror.blend],[6,1,.5]);
+  mirror.advance(1,false);
+  mirror.select(0,false,[1]);
+  assert.equal(mirror.blend,1);
+});
+
+const flip=(group,name)=>{
+  const input=group.switches[group.names.indexOf(name)];
+  input.checked=!input.checked;
+  input.onchange();
+};
+
+test('Every scene, dance mode and mirror has a switch, and all are on at first',async()=>{
+  const app=await startApp();
+  const names=app.pickGroups.map(group=>plain(group.names));
+  assert.deepEqual(names.map(list=>list.length),[16,5,7]);
+  assert.deepEqual(names[1],['Solo','Mirrors','Pop','Trio','Haze']);
+  assert.deepEqual(names[2],['Left / right','Four-way','Triad','Lotus','Sixfold','Octagon','Tiles']);
+  for(const group of app.pickGroups) {
+    assert.ok(group.switches.every(input=>input.checked));
+    assert.deepEqual(plain(app.show[group.on]),plain(group.ids));
+    assert.equal(group.status.textContent,' · '+group.names.length+' of '+group.names.length);
+  }
+});
+
+test('Switches change later picks only, name the one or none case and leave choices by hand alone',async()=>{
+  const app=await startApp({saved:{'luma-warning-accepted':'yes'}});
+  const [scenes,dance,mirrors]=app.pickGroups, before=look(app);
+  const heads=()=>app.pickGroups.map(group=>group.status.textContent);
+  flip(scenes,'Silk');
+  flip(dance,'Pop');
+  flip(mirrors,'Sixfold');
+  assert.deepEqual(heads(),[' · 15 of 16',' · 4 of 5',' · 6 of 7']);
+  assert.deepEqual(look(app),before);
+  app.setPicks(scenes,scenes.names.filter(name=>name!=='Julia'));
+  app.setPicks(dance,dance.names.filter(name=>name!=='Pop'));
+  app.setPicks(mirrors,mirrors.names.filter(name=>name!=='Left / right'));
+  assert.deepEqual(heads(),[' · Stays on Julia',' · Only Pop',' · Stays on Left / right']);
+  for(const group of app.pickGroups) app.setPicks(group,[...group.names]);
+  assert.deepEqual(heads(),[' · Keeps the current scene',' · No dancers',' · No mirrors']);
+  assert.deepEqual(look(app),before);
+  app.scene(6);
+  app.setDanceMode(4);
+  app.chooseMirror(3);
+  assert.deepEqual([app.show.scene,app.show.danceMode || app.show.dancers,app.show.mirror.current],[6,4,4]);
+  app.fire('keydown',{key:'m'}); // An automatic pick.
+  assert.equal(app.show.mirror.current,9);
+  assert.equal(app.$('#mirror').textContent,'Auto');
+});
+
+test('The switches are saved when the page is hidden and come back after a reload',async()=>{
+  const app=await startApp();
+  const [scenes,dance,mirrors]=app.pickGroups;
+  flip(scenes,'Hive');
+  flip(scenes,'Halo');
+  flip(dance,'Trio');
+  app.setPicks(mirrors,[...mirrors.names]);
+  flip(mirrors,'Lotus');
+  app.fire('visibilitychange');
+  assert.deepEqual(app.saved,{}); // The page is still visible.
+  app.document.hidden=true;
+  app.fire('visibilitychange');
+  const {scenesOff,danceOff,mirrorsOff}=settingsIn(app.saved);
+  assert.deepEqual([scenesOff,danceOff,mirrorsOff],[['Halo','Hive'],['Trio'],
+    ['Left / right','Four-way','Triad','Sixfold','Octagon','Tiles']]);
+  const later=await startApp({saved:app.saved});
+  assert.deepEqual(later.pickGroups.map(group=>plain(group.switches.map(input=>input.checked))),
+    app.pickGroups.map(group=>plain(group.switches.map(input=>input.checked))));
+  assert.deepEqual(plain([later.show.danceOn,later.show.mirrorsOn]),[[1,2,3,5],[5]]);
+  later.$('#reset').onclick();
+  assert.ok(later.pickGroups.every(group=>group.switches.every(input=>input.checked)));
+  assert.equal(later.show.scenesOn.length,16);
+  assert.deepEqual(later.saved,{});
+  assert.deepEqual(plain(later.settings.constructor.defaults.scenesOff),[]);
+});
+
+test('Damaged lists switch their own group on, and unknown names are dropped',async()=>{
+  for(const bad of [undefined,null,'Silk',7,{0:'Silk'}]) {
+    const app=await startApp({saved:stored({...custom,scenesOff:bad})});
+    assert.deepEqual(plain(app.settings.values),{...custom,scenesOff:[]});
+  }
+  const app=await startApp({saved:stored({danceOff:['Stage',3,null,'Haze','Off','Auto','Haze',['Pop']]})});
+  assert.deepEqual(plain(app.settings.values.danceOff),['Haze']);
+  flip(app.pickGroups[1],'Solo');
+  app.fire('pagehide');
+  assert.deepEqual(settingsIn(app.saved).danceOff,['Solo','Haze']);
+});
+
+test('A first scene or Sixfold that is off is replaced at the start, without a fade or a save',async()=>{
+  const all=(await startApp()).pickGroups.map(group=>plain(group.names));
+  const without=(list,...names)=>list.filter(name=>!names.includes(name));
+  for(let i=0;i<20;i++) {
+    const app=await startApp({saved:stored({scene:'Halo',scenesOff:without(all[0],'Rush','Laser'),
+      mirrorsOff:without(all[2],'Triad','Tiles')})});
+    assert.ok([2,13].includes(app.show.scene));
+    assert.ok([4,8].includes(app.show.mirror.current));
+    assert.deepEqual([app.show.progress,app.show.mirror.blend],[1,1]);
+    assert.equal(app.settings.values.scene,'Halo');
+  }
+  const none=await startApp({saved:stored({scene:'Halo',scenesOff:all[0],mirrorsOff:all[2]})});
+  assert.deepEqual([none.show.scene,none.show.mirror.current,none.show.mirror.mode],[1,9,0]);
+  const held=await startApp({saved:stored({scene:'Halo',scenesOff:['Halo'],shuffle:false})});
+  assert.equal(held.show.scene,1);
+});
+
+test('T opens and closes the panel, and arrow keys keep the scene while it is open',async()=>{
+  const app=await startApp({saved:{'luma-warning-accepted':'yes'}});
+  const focused=[];
+  app.$('#picks').focus=()=>focused.push(1);
+  app.fire('keydown',{key:'t'});
+  app.fire('keydown',{key:'ArrowRight'});
+  app.fire('keydown',{key:'ArrowLeft'});
+  assert.deepEqual([app.show.scene,focused.length],[0,1]);
+  app.fire('keydown',{key:'t'});
+  app.fire('keydown',{key:'ArrowRight'});
+  assert.deepEqual([app.show.scene,focused.length],[1,1]);
 });
 
 // Serves version.json to a page with build aaa1111. Set build or reply to change the answer.

@@ -3,11 +3,13 @@ class Shuffle {
   bag = [];
   first = true;
 
-  pick(current,size,groups) {
+  // Without a list of what is on, everything is.
+  pick(current,size,groups,on) {
     const contrasts = i => groups[i]!==groups[current];
     if (groups && !this.bag.some(contrasts)) this.bag.length=0;
     if (!this.bag.length) {
-      for (let i=0;i<size;i++) if (!this.first || i!==current) this.bag.push(i);
+      for (let i=0;i<size;i++)
+        if ((!on || on.includes(i)) && (!this.first || i!==current)) this.bag.push(i);
       this.first = false;
       for (let i=this.bag.length-1;i>0;i--) {
         const j = Math.floor(Math.random()*(i+1));
@@ -18,6 +20,7 @@ class Shuffle {
         [this.bag[0],this.bag[last]] = [this.bag[last],this.bag[0]];
       }
     }
+    // If no group contrasts, the index is -1, which takes the last one.
     if (groups) return this.bag.splice(this.bag.findLastIndex(contrasts),1)[0];
     return this.bag.pop();
   }
@@ -237,8 +240,21 @@ class DanceDirector {
   peak=0;
   last=0;
   pendingDrop=0;
+  leaving=false; // No mode was on at the last pick.
 
-  advance(dt,period,d,active,dancerShare=0.5,selection=6) {
+  // Return the next mode that is on, or 0 if none are. Keep on in panel order.
+  pick(drop,intensity,on) {
+    const modes=drop ? [4,3,4,2] : intensity<.48 ? [5,1] : [2,3,5,2,1,5];
+    // Skip the last pick so that no mode comes up twice in a row.
+    const fits=mode=>on.includes(mode) && mode!==this.last;
+    if(!modes.some(fits)) return on.find(mode=>mode>this.last) ?? on[0] ?? 0;
+    let mode;
+    do mode=modes[(drop ? this.peak++ : this.groove++)%modes.length];
+    while(!fits(mode));
+    return mode;
+  }
+
+  advance(dt,period,d,active,dancerShare=0.5,selection=6,on=[1,2,3,4,5]) {
     const beats=dt/period;
     this.pendingDrop=d.elapsed>0 && d.dropAge===0 ? 1.5 : Math.max(0,this.pendingDrop-dt);
     const drop=active && this.pendingDrop>0;
@@ -256,20 +272,23 @@ class DanceDirector {
     const restart=this.phase>=cycle || (drop && dancerShare>=.5);
     if(restart) this.phase=0;
     if(this.phase<duration) {
-      if(selection!==6) this.mode=selection;
-      else if(drop ? this.mode!==3 : !this.mode || restart) {
-        const modes=drop ? [4,3,4,2] : d.intensity<.48 ? [5,1] : [2,3,5,2,1,5];
-        // Skip the last pick so that no mode comes up twice in a row.
-        do this.mode=modes[(drop ? this.peak++ : this.groove++)%modes.length];
-        while(this.mode===this.last);
-        this.last=this.mode;
+      if(selection!==6) {
+        this.mode=selection;
+        this.leaving=false;
+      } else if(drop ? this.mode!==3 || !on.includes(3) : !this.mode || restart) {
+        const next=this.pick(drop,d.intensity,on);
+        this.leaving=!next;
+        if(next) this.mode=this.last=next;
       }
+    }
+    const showing=this.phase<duration && !this.leaving;
+    if(showing) {
       this.opacity=Math.min(1,this.opacity+beats*(drop ? 5 : 1.5));
     } else {
       this.opacity=Math.max(0,this.opacity-beats*1.5);
       if(!this.opacity) this.mode=0;
     }
-    return drop && this.phase<duration;
+    return drop && showing;
   }
 }
 
@@ -397,6 +416,9 @@ class Sequence {
   cycle = true;
   period = .5;
   dancers = 6; // Auto
+  // What shuffle and Auto may pick. The constructor turns on every scene.
+  danceOn = [1,2,3,4,5];
+  mirrorsOn; // All until set.
   dancerShare = .5;
   rhythm = new DanceRhythm();
   director = new DanceDirector();
@@ -427,6 +449,7 @@ class Sequence {
     this.colors = colors[0].map(stop => stop.slice());
     this.weights = Array(sceneCount).fill(0);
     this.weights[0] = 1;
+    this.scenesOn = [...this.weights.keys()];
     this.restart();
   }
 
@@ -475,6 +498,15 @@ class Sequence {
     return this.colorMode==='shuffle' ? this.paletteBag.pick(this.palette,this.palettes.length,groups) : this.palette;
   }
 
+  // Change to another scene that is on. Without one, only the colours change.
+  shuffleScene(groups,tones,seconds=this.period*2) {
+    const scene = this.scenesOn.some(i => i!==this.scene) ?
+      this.sceneBag.pick(this.scene,this.weights.length,groups,this.scenesOn) : this.scene;
+    const palette = this.nextPalette(tones);
+    if (scene!==this.scene) this.transition(scene,palette,seconds);
+    else if (palette!==this.palette) this.changePalette(palette,seconds);
+  }
+
   advance(dt,beat,levels) {
     if (this.paused) return false;
     if (levels) this.dynamics.advance(levels,dt);
@@ -489,7 +521,7 @@ class Sequence {
       this.lightProgress=0;
     }
     const dancePeriod=this.rhythm.period;
-    const danceDrop=this.director.advance(dt,dancePeriod,this.dynamics,this.rhythm.active,this.dancerShare,this.dancers);
+    const danceDrop=this.director.advance(dt,dancePeriod,this.dynamics,this.rhythm.active,this.dancerShare,this.dancers,this.danceOn);
     if (this.motion>0) this.cast.advance(this.danceMode,dt/dancePeriod,beat,danceDrop);
     else this.cast.enter(this.danceMode);
     // Ease into tempo changes. Never jump to a different pose on a kick.
@@ -501,14 +533,12 @@ class Sequence {
     this.danceFX.advance(dt,dancePeriod,beat,this.dynamics,levels,this.danceBeat);
     this.sinceBeat += dt;
     if (levels && this.sections.advance(levels,beat,dt) && this.cycle) {
-      this.transition(this.sceneBag.pick(this.scene,this.weights.length,families),
-                      this.nextPalette(warmth),Math.max(.18,Math.min(.42,this.period*.65)));
+      this.shuffleScene(families,warmth,Math.max(.18,Math.min(.42,this.period*.65)));
       this.restart();
       this.anchored=true;
       if (this.mirror?.mode===0) {
         const radial=this.mirror.current>=4 && this.mirror.current<=7;
-        this.mirror.select(radial ? 1+Math.floor(Math.random()*2) : 3+Math.floor(Math.random()*4));
-        this.mirror.mode=0;
+        this.mirror.select(0,false,this.mirrorsOn,radial ? [1,3] : [4,5,6,7]);
       }
       return true;
     }
@@ -526,7 +556,7 @@ class Sequence {
     if (!this.anchored) { this.anchored = true; return false; }
     if (++this.count < this.interval) return false;
     this.count = 0;
-    this.transition(this.sceneBag.pick(this.scene,this.weights.length),this.nextPalette());
+    this.shuffleScene();
     return true;
   }
 
