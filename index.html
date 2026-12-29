@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex">
-<title>Test version 79ad2ee · Luma · Audio visualizer</title>
+<title>Test version adea497 · Luma · Audio visualizer</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#080912">
 <meta name="app-version" content="1.0.0">
-<meta name="app-build" content="79ad2ee">
+<meta name="app-build" content="adea497">
 <link rel="icon" href="data:,">
 <style>:root{color-scheme:dark;--accent:#c5b5ff;--glass:rgba(23,23,37,.88);--outline:1px solid #e1dfff30}
 *{box-sizing:border-box}
@@ -108,12 +108,25 @@ label{flex-wrap:wrap;justify-content:space-between;margin:15px 0;cursor:pointer}
 output,small{color:#b4b4c8;font-size:12px}
 input{accent-color:var(--accent);cursor:pointer}
 input[type=range]{width:100%;margin:8px 0 0;height:12px}
-#cycle{appearance:none;width:38px;height:21px;border-radius:16px;background:#444455;padding:3px;margin:0}
-#cycle:checked{background:#8765ed}
-#cycle:before{content:"";display:block;height:15px;width:15px;background:white;border-radius:50%;transition:transform .2s}
-#cycle:checked:before{transform:translateX(17px)}
+input[type=checkbox]{appearance:none;width:38px;height:21px;border-radius:16px;background:#444455;padding:3px;margin:0}
+input[type=checkbox]:checked{background:#8765ed}
+input[type=checkbox]:before{content:"";display:block;height:15px;width:15px;background:white;border-radius:50%;transition:transform .2s}
+input[type=checkbox]:checked:before{transform:translateX(17px)}
 .cadence{display:flex;gap:3px;margin:-4px 0 10px}
 .cadence button{font-size:12px;color:#c8c8da;justify-content:center;padding:0;height:33px}
+#openPicks{justify-content:space-between;width:calc(100% + 16px);margin:0 -8px 8px;padding:0 8px;height:38px}
+#openPicks svg{width:17px;height:17px;color:var(--accent)}
+#picks{left:50%;transform:translateX(-50%);width:min(466px,94vw);outline:none}
+#picks h2{font-size:15px;color:inherit}
+#picks [role=group]{display:grid;grid-template-columns:repeat(3,1fr);column-gap:4px}
+.pick-head{display:flex;align-items:center;grid-column:1/-1;min-height:34px}
+#picks h3{font-size:13px;margin:0 auto 0 10px;color:#bbbbd0;font-weight:600}
+#picks button{flex-shrink:0;width:auto;height:30px;padding:0 10px;font-size:13px;color:var(--accent)}
+#picks label{flex-wrap:nowrap;margin:0;height:34px;padding:0 10px;border-radius:11px}
+#picks label:hover{background:#ffffff14}
+#picks :focus-visible{outline-offset:-2px}
+#picks label:has(:focus-visible){outline:2px solid #bdaafa;outline-offset:-2px}
+#picks input{outline:none;flex-shrink:0}
 #renderer{display:block;text-align:right;font-size:11px;letter-spacing:.05em}
 #messages{position:fixed;top:96px;left:50%;transform:translateX(-50%);max-width:min(480px,90vw);width:max-content;display:grid;gap:10px;justify-items:center;pointer-events:none}
 #notice,#update{border-radius:16px;padding:14px 20px;font-size:14px;pointer-events:auto}
@@ -137,6 +150,7 @@ input[type=range]{width:100%;margin:8px 0 0;height:12px}
   #scene svg:not(.caret){width:17px}
   #scenes button{padding:0 5px;gap:5px} #palettes{right:12px}
   #sources{width:calc(100vw - 30px)}
+  #picks [role=group]{grid-template-columns:1fr 1fr}
   #track{max-width:21vw}
   #meter{display:none}
   #toggle{margin:0}
@@ -148,6 +162,7 @@ input[type=range]{width:100%;margin:8px 0 0;height:12px}
   #settings{padding-block:10px}
 }
 @media(max-height:520px){header{top:12px}.dock{bottom:12px}.panel{max-height:calc(100dvh - 100px)}}
+@media(pointer:coarse){#picks label,#picks button{height:44px}}
 </style>
 <script id="wgsl" type="text/wgsl">struct Frame {
     resolution: vec2f, t: f32, sceneWeight: f32,
@@ -783,8 +798,10 @@ fn trip(p: vec2f, mode: f32) -> vec3f {
       <button data-beats="16">16 beats</button>
       <button data-beats="32">32 beats</button>
     </div>
+    <button id="openPicks" data-menu="picks" title="Choose what shuffle and Auto may pick (T)" aria-controls="picks" aria-expanded="false">Shuffle and Auto picks<svg><path d="M9 6l6 6-6 6"/></svg></button>
     <small id="renderer">WebGPU</small>
   </section>
+  <section class="panel" id="picks" tabindex="-1" aria-labelledby="picks-title" hidden><h2 id="picks-title">Shuffle and Auto picks</h2></section>
 </nav>
 <dialog id="about" aria-labelledby="about-title">
   <form method="dialog"><button aria-label="Close About" autofocus><svg><path d="M6 6l12 12M6 18L18 6"/></svg></button></form>
@@ -2987,6 +3004,7 @@ async function webGPU(canvas, onFailure) {
 class Mirrors {
   static names = ['Auto','Left / right','Four-way','Triad','Lotus','Sixfold','Octagon','Tiles','Off'];
   static ids = [0,1,3,4,5,6,7,8,9];
+  static auto = Mirrors.ids.slice(1,-1); // Everything Auto may pick.
   mode = 0;
   from = 6;
   current = 6;
@@ -2994,26 +3012,35 @@ class Mirrors {
   elapsed = 0;
   blend = 1;
 
-  select(choice,instant=false) {
+  // Pick another mirror that is on, a preferred one if possible. With none on, show no mirror.
+  pick(on=Mirrors.auto,preferred=[]) {
+    const others = on.filter(id => id!==this.current);
+    const best = others.filter(id => preferred.includes(id));
+    const list = best.length ? best : others;
+    if (list.length) return list[Math.floor(Math.random()*list.length)];
+    return on.length ? this.current : 9;
+  }
+
+  select(choice,instant=false,on,preferred) {
     const n = Mirrors.names.length;
     this.mode = (choice+n)%n;
-    let next = Mirrors.ids[this.mode];
-    if (!next) {
-      do next = Mirrors.ids[1+Math.floor(Math.random()*(n-2))]; while (next===this.current);
+    const next = Mirrors.ids[this.mode] || this.pick(on,preferred);
+    // Staying on the same mirror lets a running fade finish.
+    if (instant || next!==this.current) {
+      this.from = this.current;
+      this.current = next;
+      this.blend = instant ? 1 : 0;
     }
-    this.from = this.current;
-    this.current = next;
-    this.blend = instant || next===this.from ? 1 : 0;
     this.remaining = Math.random()<.5 ? 4 : 8;
     this.elapsed = 0;
   }
 
-  advance(dt,beat,hold=false) {
+  advance(dt,beat,hold=false,on) {
     this.blend = Math.min(1,this.blend+dt/.62);
     if (this.mode) return;
     this.elapsed += dt;
     if (beat) --this.remaining;
-    if (!hold && ((beat && this.remaining<=0) || this.elapsed>=9)) this.select(0);
+    if (!hold && ((beat && this.remaining<=0) || this.elapsed>=9)) this.select(0,false,on);
   }
 }
 </script>
@@ -3022,11 +3049,13 @@ class Shuffle {
   bag = [];
   first = true;
 
-  pick(current,size,groups) {
+  // Without a list of what is on, everything is.
+  pick(current,size,groups,on) {
     const contrasts = i => groups[i]!==groups[current];
     if (groups && !this.bag.some(contrasts)) this.bag.length=0;
     if (!this.bag.length) {
-      for (let i=0;i<size;i++) if (!this.first || i!==current) this.bag.push(i);
+      for (let i=0;i<size;i++)
+        if ((!on || on.includes(i)) && (!this.first || i!==current)) this.bag.push(i);
       this.first = false;
       for (let i=this.bag.length-1;i>0;i--) {
         const j = Math.floor(Math.random()*(i+1));
@@ -3037,6 +3066,7 @@ class Shuffle {
         [this.bag[0],this.bag[last]] = [this.bag[last],this.bag[0]];
       }
     }
+    // If no group contrasts, the index is -1, which takes the last one.
     if (groups) return this.bag.splice(this.bag.findLastIndex(contrasts),1)[0];
     return this.bag.pop();
   }
@@ -3256,8 +3286,21 @@ class DanceDirector {
   peak=0;
   last=0;
   pendingDrop=0;
+  leaving=false; // No mode was on at the last pick.
 
-  advance(dt,period,d,active,dancerShare=0.5,selection=6) {
+  // Return the next mode that is on, or 0 if none are. Keep on in panel order.
+  pick(drop,intensity,on) {
+    const modes=drop ? [4,3,4,2] : intensity<.48 ? [5,1] : [2,3,5,2,1,5];
+    // Skip the last pick so that no mode comes up twice in a row.
+    const fits=mode=>on.includes(mode) && mode!==this.last;
+    if(!modes.some(fits)) return on.find(mode=>mode>this.last) ?? on[0] ?? 0;
+    let mode;
+    do mode=modes[(drop ? this.peak++ : this.groove++)%modes.length];
+    while(!fits(mode));
+    return mode;
+  }
+
+  advance(dt,period,d,active,dancerShare=0.5,selection=6,on=[1,2,3,4,5]) {
     const beats=dt/period;
     this.pendingDrop=d.elapsed>0 && d.dropAge===0 ? 1.5 : Math.max(0,this.pendingDrop-dt);
     const drop=active && this.pendingDrop>0;
@@ -3275,20 +3318,23 @@ class DanceDirector {
     const restart=this.phase>=cycle || (drop && dancerShare>=.5);
     if(restart) this.phase=0;
     if(this.phase<duration) {
-      if(selection!==6) this.mode=selection;
-      else if(drop ? this.mode!==3 : !this.mode || restart) {
-        const modes=drop ? [4,3,4,2] : d.intensity<.48 ? [5,1] : [2,3,5,2,1,5];
-        // Skip the last pick so that no mode comes up twice in a row.
-        do this.mode=modes[(drop ? this.peak++ : this.groove++)%modes.length];
-        while(this.mode===this.last);
-        this.last=this.mode;
+      if(selection!==6) {
+        this.mode=selection;
+        this.leaving=false;
+      } else if(drop ? this.mode!==3 || !on.includes(3) : !this.mode || restart) {
+        const next=this.pick(drop,d.intensity,on);
+        this.leaving=!next;
+        if(next) this.mode=this.last=next;
       }
+    }
+    const showing=this.phase<duration && !this.leaving;
+    if(showing) {
       this.opacity=Math.min(1,this.opacity+beats*(drop ? 5 : 1.5));
     } else {
       this.opacity=Math.max(0,this.opacity-beats*1.5);
       if(!this.opacity) this.mode=0;
     }
-    return drop && this.phase<duration;
+    return drop && showing;
   }
 }
 
@@ -3416,6 +3462,9 @@ class Sequence {
   cycle = true;
   period = .5;
   dancers = 6; // Auto
+  // What shuffle and Auto may pick. The constructor turns on every scene.
+  danceOn = [1,2,3,4,5];
+  mirrorsOn; // All until set.
   dancerShare = .5;
   rhythm = new DanceRhythm();
   director = new DanceDirector();
@@ -3446,6 +3495,7 @@ class Sequence {
     this.colors = colors[0].map(stop => stop.slice());
     this.weights = Array(sceneCount).fill(0);
     this.weights[0] = 1;
+    this.scenesOn = [...this.weights.keys()];
     this.restart();
   }
 
@@ -3494,6 +3544,15 @@ class Sequence {
     return this.colorMode==='shuffle' ? this.paletteBag.pick(this.palette,this.palettes.length,groups) : this.palette;
   }
 
+  // Change to another scene that is on. Without one, only the colours change.
+  shuffleScene(groups,tones,seconds=this.period*2) {
+    const scene = this.scenesOn.some(i => i!==this.scene) ?
+      this.sceneBag.pick(this.scene,this.weights.length,groups,this.scenesOn) : this.scene;
+    const palette = this.nextPalette(tones);
+    if (scene!==this.scene) this.transition(scene,palette,seconds);
+    else if (palette!==this.palette) this.changePalette(palette,seconds);
+  }
+
   advance(dt,beat,levels) {
     if (this.paused) return false;
     if (levels) this.dynamics.advance(levels,dt);
@@ -3508,7 +3567,7 @@ class Sequence {
       this.lightProgress=0;
     }
     const dancePeriod=this.rhythm.period;
-    const danceDrop=this.director.advance(dt,dancePeriod,this.dynamics,this.rhythm.active,this.dancerShare,this.dancers);
+    const danceDrop=this.director.advance(dt,dancePeriod,this.dynamics,this.rhythm.active,this.dancerShare,this.dancers,this.danceOn);
     if (this.motion>0) this.cast.advance(this.danceMode,dt/dancePeriod,beat,danceDrop);
     else this.cast.enter(this.danceMode);
     // Ease into tempo changes. Never jump to a different pose on a kick.
@@ -3520,14 +3579,12 @@ class Sequence {
     this.danceFX.advance(dt,dancePeriod,beat,this.dynamics,levels,this.danceBeat);
     this.sinceBeat += dt;
     if (levels && this.sections.advance(levels,beat,dt) && this.cycle) {
-      this.transition(this.sceneBag.pick(this.scene,this.weights.length,families),
-                      this.nextPalette(warmth),Math.max(.18,Math.min(.42,this.period*.65)));
+      this.shuffleScene(families,warmth,Math.max(.18,Math.min(.42,this.period*.65)));
       this.restart();
       this.anchored=true;
       if (this.mirror?.mode===0) {
         const radial=this.mirror.current>=4 && this.mirror.current<=7;
-        this.mirror.select(radial ? 1+Math.floor(Math.random()*2) : 3+Math.floor(Math.random()*4));
-        this.mirror.mode=0;
+        this.mirror.select(0,false,this.mirrorsOn,radial ? [1,3] : [4,5,6,7]);
       }
       return true;
     }
@@ -3545,7 +3602,7 @@ class Sequence {
     if (!this.anchored) { this.anchored = true; return false; }
     if (++this.count < this.interval) return false;
     this.count = 0;
-    this.transition(this.sceneBag.pick(this.scene,this.weights.length),this.nextPalette());
+    this.shuffleScene();
     return true;
   }
 
@@ -3899,20 +3956,23 @@ class Settings {
   static key = 'luma.settings';
   static version = 1;
   static defaults = {sensitivity:100, motion:100, glow:100, psychedelia:100, dancerShare:50,
-    dance:'Auto', mirror:'Auto', scene:'Silk', palette:'Follow music', shuffle:true, beats:8};
+    dance:'Auto', mirror:'Auto', scene:'Silk', palette:'Follow music', shuffle:true, beats:8,
+    scenesOff:[], danceOff:[], mirrorsOff:[]};
   // Sliders are whole percentages from 0 to these limits.
   static limits = {sensitivity:200, motion:200, glow:200, psychedelia:200, dancerShare:100};
   values = {...Settings.defaults};
   pending = false;
 
-  // Choices lists the valid values of every setting without a limit.
+  // Choices lists the valid values, or list entries, of every setting without a limit.
   constructor(choices) {
     let saved;
     try { saved = JSON.parse(localStorage.getItem(Settings.key)); } catch {}
     if (saved?.version!==Settings.version) return;
     for (const key in this.values) {
       const value = saved[key], limit = Settings.limits[key];
-      if (limit ? Number.isInteger(value) && value>=0 && value<=limit : choices[key].includes(value))
+      if (Array.isArray(this.values[key])) {
+        if (Array.isArray(value)) this.values[key] = choices[key].filter(name => value.includes(name));
+      } else if (limit ? Number.isInteger(value) && value>=0 && value<=limit : choices[key].includes(value))
         this.values[key] = value;
     }
   }
@@ -3994,7 +4054,17 @@ for (let i=4;i<scenes.length;i++) {
 const paletteNames = Object.keys(palettes);
 const colorNames = ['Follow music','Shuffle',...paletteNames];
 const danceNames = ['Off','Solo','Mirrors','Pop','Trio','Haze','Auto'];
-const settings = new Settings({scene:scenes, palette:colorNames, dance:danceNames, mirror:Mirrors.names,
+// The groups of the picks panel. Each name is also the saved ID, and ids are its numbers in show.
+const pickGroups = [
+  {title:'Scenes', items:'scenes', off:'scenesOff', on:'scenesOn',
+    names:scenes, ids:[...scenes.keys()], one:'Stays on ', none:'Keeps the current scene'},
+  {title:'Dance', items:'dance modes', off:'danceOff', on:'danceOn',
+    names:danceNames.slice(1,-1), ids:[...danceNames.keys()].slice(1,-1), one:'Only ', none:'No dancers'},
+  {title:'Mirrors', items:'mirrors', off:'mirrorsOff', on:'mirrorsOn',
+    names:Mirrors.names.slice(1,-1), ids:Mirrors.auto, one:'Stays on ', none:'No mirrors'}
+];
+const settings = new Settings({...Object.fromEntries(pickGroups.map(group => [group.off,group.names])),
+  scene:scenes, palette:colorNames, dance:danceNames, mirror:Mirrors.names,
   shuffle:[true,false], beats:[8,16,32]});
 const show = Object.assign(new Sequence(scenes.length,Object.values(palettes)),{
   time:0,age:2,glow:1,motion:1,sensitivity:1,psychedelia:1,mirror:new Mirrors()
@@ -4020,6 +4090,7 @@ function openMenu(name='') {
   menu = menu === name ? '' : name;
   for (const panel of all('.panel')) panel.hidden = panel.id !== menu;
   for (const b of all('[data-menu]')) b.setAttribute('aria-expanded',b.dataset.menu === menu);
+  if (menu==='picks') $('#picks').focus();
   syncOffer();
   wake();
 }
@@ -4208,25 +4279,63 @@ function chooseMirror(mode) {
     $('#psychedelia').value = '100';
     $('#psychedelia').oninput();
   }
-  show.mirror.select(mode,show.paused);
+  show.mirror.select(mode,show.paused,show.mirrorsOn);
   $('#mirror').textContent = Mirrors.names[show.mirror.mode];
   settings.set('mirror',Mirrors.names[show.mirror.mode]);
 }
 $('#prevMirror').onclick = () => chooseMirror(show.mirror.mode-1);
 $('#nextMirror').onclick = () => chooseMirror(show.mirror.mode+1);
 $('#mirror').onclick = () => chooseMirror(0);
+
+// Changing the switches never changes what is on screen, only later picks.
+function syncPicks(group) {
+  const off = settings.values[group.off];
+  const on = group.names.filter(name => !off.includes(name));
+  show[group.on] = group.ids.filter((_,i) => !off.includes(group.names[i]));
+  if (group.on==='scenesOn') show.sceneBag = new Shuffle();
+  group.status.textContent = ' · '+(!on.length ? group.none : on.length===1 ? group.one+on[0] :
+    on.length+' of '+group.names.length);
+  group.switches.forEach((input,i) => input.checked = !off.includes(group.names[i]));
+}
+function setPicks(group,off) {
+  settings.set(group.off,off);
+  syncPicks(group);
+}
+for (const group of pickGroups) {
+  const add = (parent,tag,text='',attributes={}) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    for (const name in attributes) el.setAttribute(name,attributes[name]);
+    parent.appendChild(el);
+    return el;
+  };
+  const box = add($('#picks'),'div','',{role:'group','aria-label':group.title});
+  const head = add(box,'div','',{class:'pick-head'});
+  group.status = add(add(head,'h3',group.title),'span');
+  add(head,'button','All on',{'aria-label':'All '+group.items+' on'}).onclick = () => setPicks(group,[]);
+  add(head,'button','All off',{'aria-label':'All '+group.items+' off'}).onclick = () => setPicks(group,[...group.names]);
+  group.switches = group.names.map(name => {
+    const input = add(add(box,'label',name),'input','',{type:'checkbox',role:'switch'});
+    input.onchange = () => setPicks(group,group.names.filter((_,i) => !group.switches[i].checked));
+    return input;
+  });
+}
 function applySettings() {
   const {scene,palette,dance,mirror,shuffle:cycle,beats} = settings.values;
   const mode = Mirrors.names.indexOf(mirror);
   show.colorMode = palette==='Follow music' ? 'mood' : palette==='Shuffle' ? 'shuffle' : 'manual';
   show.mood.cooldown = 0;
-  show.sceneBag = new Shuffle();
   show.paletteBag = new Shuffle();
-  show.transition(scenes.indexOf(scene),paletteNames.indexOf(show.colorMode==='manual' ? palette : 'Tidal'));
+  pickGroups.forEach(syncPicks);
+  let first = scenes.indexOf(scene);
+  const on = show.scenesOn;
+  if (cycle && on.length && !on.includes(first)) first = on[Math.floor(Math.random()*on.length)];
+  show.transition(first,paletteNames.indexOf(show.colorMode==='manual' ? palette : 'Tidal'));
   for (const el of sliders) { el.value=settings.values[el.id]; el.oninput(); }
   setDanceMode(danceNames.indexOf(dance));
   show.mirror = new Mirrors();
   if (mode) show.mirror.select(mode,show.paused);
+  else if (!show.mirrorsOn.includes(show.mirror.current)) show.mirror.select(0,true,show.mirrorsOn);
   $('#mirror').textContent = mirror;
   shuffle(cycle,beats);
   updateSelections();
@@ -4310,6 +4419,7 @@ document.addEventListener('keydown',e => {
     return;
   }
   if (e.target.matches('input') && (e.key.startsWith('Arrow') || e.key===' ')) return;
+  if (menu==='picks' && e.key.startsWith('Arrow')) return;
   if (e.key===' ' && e.target.matches('button:focus-visible')) return;
   const key = e.key.toLowerCase();
   if (key === 'h') {
@@ -4323,6 +4433,7 @@ document.addEventListener('keydown',e => {
   const actions = {
     ' ': () => pause(!show.paused), arrowleft: () => scene(show.scene-1), arrowright: () => scene(show.scene+1),
     p: () => palette(show.palette+1), f: fullscreen, s: () => openMenu('settings'), d: () => openMenu('sources'),
+    t: () => openMenu('picks'),
     v: () => chooseDance(1),
     i: openAbout,
     m: () => chooseMirror(0),
@@ -4353,7 +4464,7 @@ function animate(now) {
       }
     }
     if (changed) updateSelections();
-    show.mirror.advance(dt,beat,show.holdMirrors);
+    show.mirror.advance(dt,beat,show.holdMirrors,show.mirrorsOn);
     show.age = beat ? 0 : show.age + dt;
     const d=show.dynamics;
     show.time += dt * show.motion * (.085+.63*d.intensity+show.sensitivity*
