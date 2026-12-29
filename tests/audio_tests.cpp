@@ -528,6 +528,12 @@ static void testDancePicks() {
         while (d.phase!=2) play(0,calm);
         play(0b01000,calm);
         assert(d.mode==4 && d.phase==3 && d.opacity==1); // The count goes on.
+        // A mode chosen by hand shows even right after Auto had none to pick.
+        d={};
+        play(0,calm);
+        assert(d.leaving);
+        d.advance(.5f,.5f,calm,true,share,3,0);
+        assert(d.mode==3 && d.opacity==1);
     }
     // A drop keeps Pop only while it is on.
     for (auto [on,expected] : {std::pair{0b11111u,3},std::pair{0b11011u,4},std::pair{0b00001u,1},std::pair{0u,3}}) {
