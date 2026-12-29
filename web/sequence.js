@@ -153,7 +153,7 @@ class Dynamics {
 const DANCE={
   LOUD_ENTER:.08, LOUD_EXIT:.055, RELATIVE_ENTER:.25, RELATIVE_EXIT:.17,
   QUIET_HOLD:.8, KICK_PEAK:.09,
-  TEMPO_MIN:1.4, TEMPO_MAX:2.65, TEMPO_SLACK:.05, TEMPO_STEP:1.015,
+  TEMPO_MIN:1.4, TEMPO_MAX:2.65, TEMPO_SLACK:.05, TEMPO_STEP:1.015, TEMPO_KEEP:1.25,
   HITS_MIN:8, HITS_KEPT:13, GRID_ENTER:.80, GRID_EXIT:.55,
   COVER_ENTER:.64, COVER_EXIT:.56, COVER_WINDOW:.17, LOST_BEATS:2.5, FADE_OUT:.6
 };
@@ -176,7 +176,7 @@ class DanceRhythm {
     const slack=this.active ? D.TEMPO_SLACK : 0;
     const needGrid=this.active ? D.GRID_EXIT : D.GRID_ENTER;
     const needCover=this.active ? D.COVER_EXIT : D.COVER_ENTER;
-    let best=1, tempo=0;
+    let best=1, tempo=0, kept=false;
     for(let f=D.TEMPO_MIN*(1-slack);f<=D.TEMPO_MAX*(1+slack);f*=D.TEMPO_STEP) {
       let x=0,y=0;
       for(const t of hits) {
@@ -199,7 +199,10 @@ class DanceRhythm {
       }
       const cover=covered/((hits.at(-1)-hits[0])*f+1);
       const score=Math.min(grid/needGrid,cover/needCover);
-      if(score>=best) { best=score; tempo=f; }
+      // The hold range can fit a beat and its half. Stay near the current tempo while it passes.
+      const near=this.active && Math.max(f/this.tempo,this.tempo/f)<D.TEMPO_KEEP;
+      if(score<1 || (kept && !near)) continue;
+      if(score>=best || (near && !kept)) { best=score; tempo=f; kept=near; }
     }
     return tempo;
   }

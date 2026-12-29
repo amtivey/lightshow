@@ -262,11 +262,43 @@ test('Slow beats are not doubled, but fast hits count at half speed',()=>{
     else {
       assert.equal(changes.length,1,bpm+' BPM');
       assert.ok(Math.abs(changes[0]-7*60/bpm)<.1);
-      // At 159 the wider hold range also admits the half-time grid (79.8).
-      const tempo=show.rhythm.tempo*60;
-      assert.ok(Math.abs(tempo-(bpm>159 ? bpm/2 : bpm))<3 || (bpm===159 && Math.abs(tempo-79.5)<1));
+      assert.ok(Math.abs(show.rhythm.tempo*60-(bpm>159 ? bpm/2 : bpm))<3);
     }
   }
+});
+
+test('Dancers never switch between full and half speed on a steady beat',()=>{
+  for(const bpm of [159,163,164,166]) {
+    const show=Object.assign(new Sequence(16,colors),{dancerShare:1}), {rhythm}=show;
+    const advance=rhythm.advance.bind(rhythm);
+    let jumps=0;
+    rhythm.advance=(...args)=>{
+      const {active,tempo}=rhythm;
+      advance(...args);
+      if(active && rhythm.active && Math.max(rhythm.tempo/tempo,tempo/rhythm.tempo)>1.25) jumps++;
+    };
+    assert.equal(passage(show,60,bpm).length,1,bpm+' BPM');
+    assert.equal(jumps,0,bpm+' BPM');
+  }
+});
+
+test('Level and reference both use the native scale',()=>{
+  const level=new Sequence(16,colors);
+  assert.deepEqual(passage(level,10,120,.085,.03),[3.5]);
+  const reference=new Sequence(16,colors);
+  passage(reference,1,0,0,.4);
+  assert.deepEqual(passage(reference,10,120,.09,.03),[6]);
+});
+
+test('Silence closes the gate after 0.8 s, before the missing hits do',()=>{
+  const show=new Sequence(16,colors);
+  passage(show,15,84);
+  // Stop just after a kick, when 2.5 missing beats would take about 1.7 s more.
+  passage(show,.1,84);
+  assert.equal(show.rhythm.active,true);
+  const closed=passage(show,3,0,0,0);
+  assert.equal(closed.length,1);
+  assert.ok(Math.abs(closed[0]-.8)<.05);
 });
 
 test('A breakdown clears the hit history and a tempo change must qualify again',()=>{
