@@ -18,7 +18,12 @@ Both versions default to **Follow music**. They estimate mood from sustained ene
 
 Press **S** for settings, **F** for fullscreen and **A** to toggle automatic scene changes. Run `node web.mjs --pack` to generate a standalone `Luma.html`.
 
-The web app remembers your adjustments, scene, palette and shuffle choices in this browser. **Adjustments → Reset** clears them and restores the defaults. Sound sources and playback are never saved. If the browser blocks storage, the app starts with the defaults every time.
+In the web app, press **T** or choose **Adjustments → Shuffle and Auto picks** to switch off scenes, dance modes and mirrors that you don’t want Luma to pick by itself. Everything is on at first, and you can still choose anything by hand. What is on screen stays until the next change.
+
+- **One on:** Luma goes to that scene or mirror and stays there. Dancers appear only in that mode.
+- **None on:** the current scene stays, and Auto shows no dancers or no mirrors.
+
+The web app remembers your adjustments, scene, palette, shuffle choices and these switches in this browser. **Adjustments → Reset** clears them and restores the defaults. Sound sources and playback are never saved. If the browser blocks storage, the app starts with the defaults every time.
 
 About shows the version and build of the web app, or **Development build** for an unstamped copy. When another build is published, an open page offers a refresh. It checks at the start, when you return to the tab and every 15 minutes, and never reloads by itself. **Later** hides the offer for that build until you close the tab. About keeps it.
 
