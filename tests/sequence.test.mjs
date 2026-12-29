@@ -162,7 +162,7 @@ test('Default Auto at 50% waits for a beat and starts without user input',()=>{
   assert.equal(show.dancers,6);
   assert.equal(show.dancerShare,.5);
   assert.equal(show.danceOpacity,0);
-  for(let i=0;i<120;i++) show.advance(1/60,i%30===0,[.1,0,0,0,0,0]);
+  for(let i=0;i<240;i++) show.advance(1/60,i%30===0,[.1,0,0,0,0,0]);
   assert.ok(show.danceMode>0 && show.danceOpacity>0);
 });
 
@@ -176,7 +176,7 @@ test('Dancers ease into faster music, advance through kicks and freeze on pause'
   assert.equal(quiet,0);
   show.dynamics.intensity=1;
   const levels=[.1,0,0,0,0,0];
-  for(let i=0;i<90;i++) show.advance(1/60,i%30===0,levels);
+  for(let i=0;i<240;i++) show.advance(1/60,i%30===0,levels);
   for(let i=0;i<120;i++) {
     const before=show.danceBeat;
     show.advance(1/60,i%30===0,levels);
@@ -219,6 +219,182 @@ test('All three traced performances decode into closed paths and wrap in either 
   assert.equal(new Set([studioFrames,stageFrames,windowFrames].map(frames=>JSON.stringify(draw(frames,0)))).size,3);
 });
 
+// Play a passage at 60 fps. Levels are on the native scale, before automatic gain.
+function passage(show,seconds,bpm,peak=.4,between=.15) {
+  const levels=[0,0,0,0,0,0], changes=[];
+  let last=-Infinity, next=bpm ? 0 : Infinity;
+  for(let i=0;i<seconds*60;i++) {
+    const beat=i===Math.round(next);
+    if(beat) { last=i; next+=3600/bpm; }
+    levels[0]=(i-last<.12*60 ? peak : between)/3.14;
+    const active=show.rhythm.active;
+    show.advance(1/60,beat,levels);
+    if(show.rhythm.active!==active) changes.push(i/60);
+  }
+  return changes;
+}
+
+test('Faint beats, ambient sound and silence never bring dancers on in any mode',()=>{
+  for(let dancers=1;dancers<=6;dancers++) {
+    const show=Object.assign(new Sequence(16,colors),{dancers,dancerShare:1});
+    for(const [bpm,peak,between] of [[120,.04,.02],[120,.075,.03],[0,0,.2],[0,0,0]]) {
+      assert.deepEqual(passage(show,15,bpm,peak,between),[]);
+      assert.equal(show.danceOpacity,0);
+    }
+  }
+});
+
+test('Eight steady hits open the gate without flicker in Auto and every manual mode',()=>{
+  for(let dancers=1;dancers<=6;dancers++) {
+    const show=Object.assign(new Sequence(16,colors),{dancers,dancerShare:1});
+    assert.deepEqual(passage(show,30,120),[3.5]);
+    assert.ok(Math.abs(show.rhythm.tempo*60-120)<2);
+    assert.equal(show.danceOpacity,1);
+    assert.equal(show.dancers,dancers);
+  }
+});
+
+test('Slow beats are not doubled, but fast hits count at half speed',()=>{
+  for(const bpm of [60,75,80,84,159,174,240]) {
+    const show=Object.assign(new Sequence(16,colors),{dancerShare:1});
+    const changes=passage(show,30,bpm,.4,bpm===84 ? 0 : .15);
+    if(bpm<84) assert.deepEqual(changes,[]);
+    else {
+      assert.equal(changes.length,1,bpm+' BPM');
+      assert.ok(Math.abs(changes[0]-7*60/bpm)<.1);
+      assert.ok(Math.abs(show.rhythm.tempo*60-(bpm>159 ? bpm/2 : bpm))<3);
+    }
+  }
+});
+
+test('Dancers never switch between full and half speed on a steady beat',()=>{
+  for(const bpm of [159,163,164,166]) {
+    const show=Object.assign(new Sequence(16,colors),{dancerShare:1}), {rhythm}=show;
+    const advance=rhythm.advance.bind(rhythm);
+    let jumps=0;
+    rhythm.advance=(...args)=>{
+      const {active,tempo}=rhythm;
+      advance(...args);
+      if(active && rhythm.active && Math.max(rhythm.tempo/tempo,tempo/rhythm.tempo)>1.25) jumps++;
+    };
+    assert.equal(passage(show,60,bpm).length,1,bpm+' BPM');
+    assert.equal(jumps,0,bpm+' BPM');
+  }
+});
+
+test('Level and reference both use the native scale',()=>{
+  const level=new Sequence(16,colors);
+  assert.deepEqual(passage(level,10,120,.085,.03),[3.5]);
+  const reference=new Sequence(16,colors);
+  passage(reference,1,0,0,.4);
+  assert.deepEqual(passage(reference,10,120,.09,.03),[6]);
+});
+
+test('Silence closes the gate after 0.8 s, before the missing hits do',()=>{
+  const show=new Sequence(16,colors);
+  passage(show,15,84);
+  // Stop just after a kick, when 2.5 missing beats would take about 1.7 s more.
+  passage(show,.1,84);
+  assert.equal(show.rhythm.active,true);
+  const closed=passage(show,3,0,0,0);
+  assert.equal(closed.length,1);
+  assert.ok(Math.abs(closed[0]-.8)<.05);
+});
+
+test('A breakdown clears the hit history and a tempo change must qualify again',()=>{
+  const show=Object.assign(new Sequence(16,colors),{dancerShare:1});
+  passage(show,15+1/60,120); // Include the last kick at 15 s.
+  const lost=passage(show,8,0,0,.2);
+  assert.equal(lost.length,1);
+  assert.ok(Math.abs(lost[0]-1.25)<.1);
+  assert.equal(show.danceOpacity,0);
+  assert.deepEqual(passage(show,15,120),[3.5]);
+  assert.deepEqual(passage(show,15,100),[3.6,8.4]);
+  const slow=new Sequence(16,colors);
+  passage(slow,15,120);
+  // With a kick exactly at the switch, the grid still covers 13 of 23 beats at 10 s.
+  assert.deepEqual(passage(slow,15,60),[11]);
+});
+
+test('The gate times late peaks from onset, tolerates missing beats and rejects late noise',()=>{
+  for(const delay of [5,6]) {
+    const rhythm=new Sequence(16,colors).rhythm;
+    for(let i=0;i<600;i++) {
+      const kick=Math.floor(i/30)%4!==3;
+      rhythm.advance(1/60,kick && i%30===0,kick && i%30<delay ? 0 : .15,.4);
+      assert.equal(rhythm.active,delay===5 && i>=270+delay);
+      if(i===270+delay && delay===5) assert.ok(Math.abs(rhythm.clock-rhythm.hits.at(-1)-delay/60)<1e-9);
+    }
+  }
+});
+
+test('The absolute and relative floors are lower once dancers are on',()=>{
+  for(const [reference,enter,exit] of [[.2,.08,.055],[1,.25,.17]]) {
+    const rhythm=new Sequence(16,colors).rhythm;
+    const play=level=>{
+      for(let i=0;i<240;i++) rhythm.advance(1/60,i%30===0,level,reference);
+      return rhythm.active;
+    };
+    assert.equal(play(enter-.001),false);
+    assert.equal(play(enter),true);
+    assert.equal(play(exit),true);
+    assert.equal(play(exit-.001),false);
+  }
+});
+
+test('A 10 dB drop holds; a 20 dB drop fades moving dancers evenly in all modes',()=>{
+  for(let dancers=1;dancers<=6;dancers++) {
+    const show=Object.assign(new Sequence(16,colors),{dancers,dancerShare:1});
+    passage(show,15,120);
+    const quiet=[0,0,0,0,0,0];
+    let fading=0;
+    for(let i=0;i<100;i++) {
+      quiet[0]=(i%30<8 ? .04 : .015)/3.14;
+      const before=show.danceBeat;
+      show.advance(1/60,i%30===0,quiet);
+      if(!show.rhythm.active) fading++;
+      if(fading===1) assert.ok(Math.abs(i/60-.8)<.1);
+      const expected=Math.max(0,1-fading/36);
+      assert.ok(Math.abs(show.danceOpacity-expected)<1e-9);
+      if(expected>0) assert.ok(show.danceBeat>before);
+    }
+    assert.equal(show.danceOpacity,0);
+    assert.equal(show.dancers,dancers);
+    assert.deepEqual(passage(show,15,120),[3.5]);
+    assert.deepEqual(passage(show,15,120,.126,.047),[]);
+    assert.equal(show.danceOpacity,1);
+  }
+});
+
+test('Pause freezes the fade, but Off and 0% hide dancers immediately',()=>{
+  for(const setting of [{dancers:0},{dancerShare:0}]) {
+    const show=new Sequence(16,colors);
+    passage(show,5,120);
+    passage(show,1,0,0,0);
+    const opacity=show.danceOpacity;
+    assert.ok(opacity>0 && opacity<1);
+    show.paused=true;
+    passage(show,1,0,0,0);
+    assert.equal(show.danceOpacity,opacity);
+    Object.assign(show,setting);
+    assert.equal(show.danceOpacity,0);
+  }
+});
+
+test('Fast subdivisions drive dance phrases, edits and motion at half the scene speed',()=>{
+  const show=Object.assign(new Sequence(16,colors),{dancers:4,dancerShare:1,cycle:false});
+  passage(show,5,240);
+  assert.ok(Math.abs(show.period-.25)<.01);
+  assert.ok(Math.abs(show.rhythm.period-.5)<.02);
+  assert.ok(Math.abs(show.director.phase-6.5)<.2);
+  show.cast.together=8;
+  show.danceFX.age=0;
+  passage(show,1,0);
+  assert.ok(Math.abs(show.cast.together-6)<.1);
+  assert.ok(Math.abs(show.danceFX.age-2)<.1);
+  assert.ok(Math.abs(show.danceRate-show.rhythm.tempo*(.65+.58*show.dynamics.intensity))<.05);
+});
+
 test('All dancer modes require audible recurring beats and stop on quiet or sustained audio',()=>{
   for(let mode=1;mode<=6;mode++) {
     const show=new Sequence(16,colors);
@@ -231,13 +407,13 @@ test('All dancer modes require audible recurring beats and stop on quiet or sust
     play(.1,true,30);
     assert.equal(show.danceOpacity,0);
     assert.equal(show.danceBeat,0);
-    play(.1,true);
+    play(.1,true,240);
     assert.equal(show.danceOpacity,1);
     play(.1,false);
     assert.equal(show.danceOpacity,0);
-    play(.1,true);
+    play(.1,true,240);
     assert.equal(show.danceOpacity,1);
-    play(.001,true,45);
+    play(.001,true,90);
     assert.equal(show.danceOpacity,0);
     const frozen=show.danceBeat;
     play(0,false);
@@ -276,13 +452,20 @@ test('Auto uses every mode in calm, lively and drop-heavy music without picking 
 });
 
 test('An isolated bass hit and irregular onsets do not start a dance',()=>{
-  const rhythm=new Sequence(16,colors).rhythm;
-  for(const gap of [.25,.6,.4,.6,.4,.6]) {
-    rhythm.advance(gap,.5,true,.12,.12);
-    assert.equal(rhythm.active,false);
+  const show=Object.assign(new Sequence(16,colors),{dancerShare:1});
+  show.advance(1/60,true,[.12,0,0,0,0,0]);
+  assert.deepEqual(passage(show,2,0),[]);
+  let seed=13, next=0, last=0;
+  for(let i=0;i<600*60;i++) {
+    const beat=i===next;
+    if(beat) {
+      last=i;
+      seed=seed*16807%2147483647;
+      next+=Math.round(15+51*seed/2147483647);
+    }
+    show.advance(1/60,beat,[(i-last<.12*60 ? .4 : .15)/3.14,0,0,0,0,0]);
+    assert.equal(show.danceOpacity,0);
   }
-  rhythm.advance(.6,.5,true,.12,.12);
-  assert.equal(rhythm.active,true);
 });
 
 test('Dance edits repeat and reverse a shared beat while trails follow the edited poses',()=>{
@@ -664,7 +847,7 @@ test('A real bass drop never pulls Trio together, by hand or in Auto',()=>{
     for(let i=0;i<1000;i++) {
       // Four seconds of light kicks, then a heavy bass line with bright treble.
       const kick=i%50<12;
-      show.advance(.01,i%50===0,i<400 ? [kick ? .004 : 0,0,0,.025,0,0] : [kick ? .15 : 0,0,0,.025,.05,.05]);
+      show.advance(.01,i%50===0,i<400 ? [kick ? .004 : 0,0,0,.06,0,0] : [kick ? .15 : 0,0,0,.025,.05,.05]);
       if(show.danceMode!==4 || !show.danceOpacity) continue;
       const now=frame().lanes;
       if(show.cast.together>0) group++;
@@ -722,11 +905,29 @@ async function startApp({saved={},hash='',storage,build,session={},fetch}={}) {
   sound.play=async file=>{played.push(file);};
   const settle=()=>new Promise(resolve=>setImmediate(resolve));
   await settle();
-  return {...app,$,show,frames,played,saved,settle,session,timers,reloads,document:page.document,
+  return {...app,$,show,sound,frames,played,saved,settle,session,timers,reloads,document:page.document,
     fire(type,event={}) {
       for(const fn of listeners[type]) fn({preventDefault(){},target:{matches:()=>false,closest:()=>null},...event});
     }};
 }
+
+test('Changing source forgets the beat but keeps the current dancers for the fade',async()=>{
+  const {show,sound}=await startApp();
+  show.dancerShare=1;
+  passage(show,5,120);
+  const mode=show.danceMode;
+  assert.ok(mode>0);
+  sound.stop();
+  sound.mode='file';
+  sound.changed();
+  assert.equal(show.rhythm.active,false);
+  assert.equal(show.danceOpacity,1);
+  passage(show,.3,120);
+  assert.equal(show.danceMode,mode);
+  assert.ok(Math.abs(show.danceOpacity-.5)<1e-9);
+  passage(show,.7,0);
+  assert.equal(show.danceOpacity,0);
+});
 
 test('The first start holds the visuals until the viewer continues',async()=>{
   const app=await startApp();

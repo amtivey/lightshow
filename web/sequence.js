@@ -132,7 +132,7 @@ class Dynamics {
   burst=0;
 
   advance(levels,dt) {
-    // Match the level scale of the native FFT before automatic gain.
+    // Keep the original web scale for scene and colour dynamics.
     const rms=2.2*Math.hypot(...levels);
     if (!this.elapsed && rms<.0004) return;
     this.elapsed+=dt;
@@ -150,32 +150,82 @@ class Dynamics {
   get drive() { return .08+1.13*this.intensity+.33*this.burst; }
 }
 
-// Confirm a pulse with repeated onsets. Allow a kick to peak just after detection.
+const DANCE={
+  LOUD_ENTER:.08, LOUD_EXIT:.055, RELATIVE_ENTER:.25, RELATIVE_EXIT:.17,
+  QUIET_HOLD:.8, KICK_PEAK:.09,
+  TEMPO_MIN:1.4, TEMPO_MAX:2.65, TEMPO_SLACK:.05, TEMPO_STEP:1.015, TEMPO_KEEP:1.25,
+  HITS_MIN:8, HITS_KEPT:13, GRID_ENTER:.80, GRID_EXIT:.55,
+  COVER_ENTER:.64, COVER_EXIT:.56, COVER_WINDOW:.17, LOST_BEATS:2.5, FADE_OUT:.6
+};
+
 class DanceRhythm {
-  age=10;
+  clock=0;
+  hits=[];
   quiet=10;
   pending=0;
-  hits=0;
-  spacing=0;
+  onset=0;
+  tempo=2;
   active=false;
-  advance(dt,period,beat,rms,reference) {
-    this.age+=dt;
-    const loud=rms>=Math.max(.014,reference*.17);
-    this.quiet=loud ? 0 : this.quiet+dt;
-    if(beat) this.pending=.09;
-    if(this.age>Math.min(1.4,Math.max(.8,period*1.8))) this.hits=0;
-    if(this.pending>0 && loud) {
-      // Require a repeatable interval on entry, allowing half- and double-time hits.
-      if(this.hits===2) {
-        const ratio=this.age/this.spacing;
-        if(![.5,1,2].some(n=>Math.abs(ratio/n-1)<.24)) this.hits=1;
+  get period() { return 1/this.tempo; }
+  close() { this.active=false; this.hits.length=0; }
+
+  // Fit an eighth-note grid only on hits. Aligned phases give a grid score near 1.
+  measure() {
+    const hits=this.hits, D=DANCE;
+    if(hits.length<D.HITS_MIN) return 0;
+    const slack=this.active ? D.TEMPO_SLACK : 0;
+    const needGrid=this.active ? D.GRID_EXIT : D.GRID_ENTER;
+    const needCover=this.active ? D.COVER_EXIT : D.COVER_ENTER;
+    let best=1, tempo=0, kept=false;
+    for(let f=D.TEMPO_MIN*(1-slack);f<=D.TEMPO_MAX*(1+slack);f*=D.TEMPO_STEP) {
+      let x=0,y=0;
+      for(const t of hits) {
+        const p=4*Math.PI*f*(t-hits[0]);
+        x+=Math.cos(p);
+        y+=Math.sin(p);
       }
-      this.spacing=this.age;
-      this.hits=Math.min(3,this.hits+1);
-      this.age=this.pending=0;
+      const grid=Math.hypot(x,y)/hits.length;
+      if(grid<needGrid) continue;
+      // Either half can be the beat. Count distinct beats so slow pulses can't double up.
+      const phase=Math.atan2(y,x)/(4*Math.PI);
+      let covered=0;
+      for(let side=0;side<=.5;side+=.5) {
+        let count=0,last=-1;
+        for(const t of hits) {
+          const beat=(t-hits[0])*f-phase+side, k=Math.round(beat);
+          if(Math.abs(beat-k)<D.COVER_WINDOW && k!==last) { count++; last=k; }
+        }
+        covered=Math.max(covered,count);
+      }
+      const cover=covered/((hits.at(-1)-hits[0])*f+1);
+      const score=Math.min(grid/needGrid,cover/needCover);
+      // The hold range can fit a beat and its half. Stay near the current tempo while it passes.
+      const near=this.active && Math.max(f/this.tempo,this.tempo/f)<D.TEMPO_KEEP;
+      if(score<1 || (kept && !near)) continue;
+      if(score>=best || (near && !kept)) { best=score; tempo=f; kept=near; }
+    }
+    return tempo;
+  }
+
+  advance(dt,beat,level,reference) {
+    const D=DANCE, active=this.active;
+    this.clock+=dt;
+    const loud=level>=Math.max(active ? D.LOUD_EXIT : D.LOUD_ENTER,
+                               reference*(active ? D.RELATIVE_EXIT : D.RELATIVE_ENTER));
+    this.quiet=loud ? 0 : this.quiet+dt;
+    // Allow a kick to peak after detection, but time it from the onset.
+    if(beat) { this.pending=D.KICK_PEAK; this.onset=this.clock; }
+    if(this.pending>0 && loud) {
+      this.pending=0;
+      this.hits.push(this.onset);
+      if(this.hits.length>D.HITS_KEPT) this.hits.shift();
+      const tempo=this.measure();
+      if(tempo) { this.tempo=tempo; this.active=true; }
+      else if(active) this.close();
     }
     this.pending=Math.max(0,this.pending-dt);
-    this.active=this.hits>=3 && this.quiet<.35;
+    const lost=D.LOST_BEATS/(this.active ? this.tempo : D.TEMPO_MIN);
+    if(this.quiet>=D.QUIET_HOLD || (this.hits.length && this.clock-this.hits.at(-1)>=lost)) this.close();
   }
 }
 
@@ -195,7 +245,7 @@ class DanceDirector {
     if(drop) this.pendingDrop=0;
     if(!active || !selection || dancerShare<=0) {
       this.phase=0;
-      this.opacity=Math.max(0,this.opacity-dt*7);
+      this.opacity=Math.max(0,this.opacity-dt/DANCE.FADE_OUT);
       if(!this.opacity || !selection || dancerShare<=0) this.mode=this.opacity=0;
       return false;
     }
@@ -430,23 +480,25 @@ class Sequence {
     if (levels) this.dynamics.advance(levels,dt);
     if (this.colorProgress<1) this.fadeColors(dt);
     if (this.progress<1) this.fade(dt);
-    this.rhythm.advance(dt,this.period,beat,levels ? 2.2*Math.hypot(...levels) : 0,this.dynamics.reference);
+    // Measure both the raw level and its reference on the native FFT scale, before gain.
+    this.rhythm.advance(dt,beat,levels ? 3.14*Math.hypot(...levels) : 0,3.14/2.2*this.dynamics.reference);
     this.lightProgress=Math.min(1,this.lightProgress+dt/.8);
     if(beat && this.rhythm.quiet===0 && this.lightProgress===1) {
       this.lightFrom=this.lightTo;
       this.lightTo=this.lightTo===4 ? 2 : this.lightTo+1;
       this.lightProgress=0;
     }
-    const danceDrop=this.director.advance(dt,this.period,this.dynamics,this.rhythm.active,this.dancerShare,this.dancers);
-    if (this.motion>0) this.cast.advance(this.danceMode,dt/this.period,beat,danceDrop);
+    const dancePeriod=this.rhythm.period;
+    const danceDrop=this.director.advance(dt,dancePeriod,this.dynamics,this.rhythm.active,this.dancerShare,this.dancers);
+    if (this.motion>0) this.cast.advance(this.danceMode,dt/dancePeriod,beat,danceDrop);
     else this.cast.enter(this.danceMode);
     // Ease into tempo changes. Never jump to a different pose on a kick.
-    let rate=Math.min(2.65,Math.max(1.5,1/this.period));
+    let rate=this.rhythm.tempo;
     rate*=.65+.58*this.dynamics.intensity+.42*this.dynamics.burst;
     if (beat) rate+=.42*(Math.round(this.danceBeat)-this.danceBeat);
     this.danceRate+=(rate-this.danceRate)*(1-Math.exp(-dt*6));
-    if(this.rhythm.active) this.danceBeat+=dt*this.danceRate*this.motion;
-    this.danceFX.advance(dt,this.period,beat,this.dynamics,levels,this.danceBeat);
+    if(this.rhythm.active || this.director.opacity>0) this.danceBeat+=dt*this.danceRate*this.motion;
+    this.danceFX.advance(dt,dancePeriod,beat,this.dynamics,levels,this.danceBeat);
     this.sinceBeat += dt;
     if (levels && this.sections.advance(levels,beat,dt) && this.cycle) {
       this.transition(this.sceneBag.pick(this.scene,this.weights.length,families),
