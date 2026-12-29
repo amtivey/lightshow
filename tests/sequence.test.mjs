@@ -901,7 +901,8 @@ async function startApp({saved={},hash='',storage,build,session={},fetch}={}) {
   };
   const scripts=[...source('index.html').matchAll(/<script src="([\w-]+\.js)">/g)].map(match=>source(match[1]));
   const {show,sound,...app}=runInNewContext(scripts.join('\n')+
-    '\n;({show,sound,sliders,settings,scene,palette,shuffle,chooseMirror,setDanceMode,pickGroups,setPicks})',page);
+    '\n;({show,sound,sliders,settings,scene,palette,shuffle,chooseMirror,setDanceMode,pickGroups,setPicks,'+
+    'hidePicture() { render=()=>{}; }})',page);
   sound.play=async file=>{played.push(file);};
   const settle=()=>new Promise(resolve=>setImmediate(resolve));
   await settle();
@@ -1313,6 +1314,54 @@ test('Switches change later picks only, name the one or none case and leave choi
   app.fire('keydown',{key:'m'}); // An automatic pick.
   assert.equal(app.show.mirror.current,9);
   assert.equal(app.$('#mirror').textContent,'Auto');
+});
+
+// Runs the app's own frames at 120 beats a minute, half calm and half loud, and lists each new pick.
+function playApp(app,seconds) {
+  const {show,sound}=app, scenes=[], dance=[], mirrors=[];
+  let opacity=0;
+  app.hidePicture();
+  app.step??=0;
+  for(let i=0;i<seconds*50;i++) {
+    const step=app.step++, kick=step%25<6, loud=step%1600>=800;
+    const {scene,danceMode}=show, mirror=show.mirror.current;
+    sound.update=()=>step%25===0;
+    sound.levels=loud ? [kick ? .15 : .05,0,0,.025,.05,.05] : [kick ? .1 : .03,0,0,.02,0,0];
+    app.frames.pop()(step*20);
+    if(show.scene!==scene) scenes.push(show.scene);
+    if(show.danceMode && show.danceMode!==danceMode) dance.push(show.danceMode);
+    if(show.mirror.current!==mirror) mirrors.push(show.mirror.current);
+    opacity=Math.max(opacity,show.danceOpacity);
+  }
+  return {scenes,dance,mirrors,opacity};
+}
+
+test('While music plays, what was just switched off is never picked',async()=>{
+  const app=await startApp({saved:{'luma-warning-accepted':'yes'}});
+  const [scenes,dance,mirrors]=app.pickGroups;
+  playApp(app,20);
+  // Switch off exactly the scenes still waiting in this round.
+  const waiting=[...app.show.sceneBag.bag];
+  assert.ok(waiting.length>0 && waiting.length<15);
+  app.setPicks(scenes,scenes.names.filter((_,i)=>waiting.includes(i)));
+  app.setPicks(dance,['Mirrors','Pop','Haze']);
+  app.setPicks(mirrors,['Left / right','Four-way','Lotus','Sixfold','Octagon']);
+  const picks=playApp(app,300), seen=list=>[...new Set(list)].sort((a,b)=>a-b);
+  assert.deepEqual(seen(picks.scenes),[...scenes.names.keys()].filter(i=>!waiting.includes(i)));
+  assert.deepEqual(seen(picks.dance),[1,4]);
+  assert.deepEqual(seen(picks.mirrors),[4,8]);
+});
+
+test('A dance mode chosen by hand shows after Auto had none to pick',async()=>{
+  const app=await startApp({saved:{'luma-warning-accepted':'yes'}});
+  const dance=app.pickGroups[1];
+  assert.equal(playApp(app,20).opacity,1);
+  app.setPicks(dance,[...dance.names]);
+  playApp(app,20);
+  assert.equal(playApp(app,20).opacity,0);
+  assert.equal(app.show.rhythm.active,true);
+  app.setDanceMode(3);
+  assert.equal(playApp(app,10).opacity,1);
 });
 
 test('The switches are saved when the page is hidden and come back after a reload',async()=>{
