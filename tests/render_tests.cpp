@@ -2,6 +2,7 @@
 #include "controls.h"
 #include <cstdio>
 #include <cassert>
+#include <map>
 using namespace luma;
 
 // Trio and Pop must draw every dancer and trail from her own footage. This paints
@@ -252,23 +253,53 @@ static int run() {
     assert(ui.at(450,335).action == Action::fullscreen);
     assert(ui.at(65,34).action == Action::about);
     // The app scales the controls to fit, so this is the smallest layout.
-    gfx.resize(510,574);
+    gfx.resize(510,616);
     ui.menu = Action::about;
     gfx.render(show);
     ui.draw(gfx.overlay(),show,{},false,false,1);
     for (int i=0;i<3;i++) {
-        auto hit=ui.at(210,305+64.f*i);
+        auto hit=ui.at(210,342+64.f*i);
         assert(hit.action==Action::footage && hit.index==i);
     }
-    assert(ui.at(442,96).action==Action::about);
+    assert(ui.at(442,133).action==Action::about);
     gfx.save(L"build\\about-native.png");
+    // Both tall panels fit, and every control of the picks panel can be reached.
+    show.setPicks(scenePicks,everyPick(scenePicks)^1<<4);
+    show.setPicks(dancePicks,1<<2);
+    show.setPicks(mirrorPicks,0);
+    for (auto menu : {Action::picks,Action::adjust}) {
+        ui.menu = menu;
+        ui.focus = menu == Action::picks ? 5 : -1;
+        gfx.render(show);
+        ui.draw(gfx.overlay(),show,{},false,false,1);
+        std::map<int,D2D1_RECT_F> controls;
+        bool reset = false, row = false;
+        for (int y=0;y<616;y+=3) for (int x=0;x<510;x+=3) {
+            auto hit = ui.at(float(x),float(y));
+            reset |= hit.action == Action::reset;
+            row |= hit.action == Action::picks;
+            if (hit.action != Action::pick) continue;
+            auto b = hit.bounds;
+            assert(b.left>=22 && b.right<=488 && b.top>=20 && b.bottom<=506);
+            controls[hit.index] = b;
+        }
+        assert(int(controls.size()) == (menu == Action::picks ? pickControls : 0));
+        assert(reset == (menu == Action::adjust) && row == reset);
+        for (auto& [i,a] : controls) for (auto& [j,b] : controls)
+            assert(i==j || a.right<=b.left || b.right<=a.left || a.bottom<=b.top || b.bottom<=a.top);
+        gfx.save(menu == Action::picks ? L"build\\picks.png" : L"build\\adjustments.png");
+    }
+    static_assert(pickControl(2).group==scenePicks && pickControl(2).item==0);
+    static_assert(pickControl(18).group==dancePicks && pickControl(18).item==allOn);
+    static_assert(pickControl(pickControls-1).group==mirrorPicks && pickControl(pickControls-1).item==mirrorCount-3);
+    puts("The picks panel and Adjustments fit the smallest layout");
     ui.menu = Action::none;
     ui.warning = true;
     gfx.render(show);
     ui.draw(gfx.overlay(),show,{},false,false,1);
-    assert(ui.at(130,342).action == Action::accept);
+    assert(ui.at(130,363).action == Action::accept);
     assert(ui.at(484,26).action == Action::close);
-    assert(ui.at(57,509).action == Action::none);
+    assert(ui.at(57,551).action == Action::none);
     assert(ui.at(65,34).action == Action::none);
     gfx.readPixels([](BYTE* pixels, UINT pitch, UINT w, UINT h) {
         for (UINT y=h-60; y<h; ++y) for (UINT x=0; x<w; ++x) {
@@ -280,7 +311,7 @@ static int run() {
     puts("The warning hides the visuals and controls");
     ui.warning = false;
     ui.draw(gfx.overlay(),show,{},true,false,0);
-    assert(ui.at(57,509).action == Action::none);
+    assert(ui.at(57,551).action == Action::none);
     puts("Compact viewport, device scrolling and hidden controls passed");
     return 0;
 }

@@ -2,8 +2,12 @@
 #include "audio.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <random>
+#include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace luma {
@@ -95,31 +99,74 @@ inline constexpr int mirrorCount = int(std::size(mirrors));
 inline constexpr int mirrorIds[]{0,1,3,4,5,6,7,8,9};
 static_assert(std::size(mirrorIds)==mirrorCount);
 
+inline constexpr const wchar_t* danceNames[]{L"Off",L"Solo",L"Mirrors",L"Pop",L"Trio",L"Haze",L"Auto"};
+inline constexpr int danceCount = int(std::size(danceNames))-2; // Without Off and Auto.
+
+// What shuffle and Auto may pick, with one bit per name. See docs/shuffle-picks.md.
+// The names are also the saved IDs. If a label changes, keep its old name as the ID.
+enum PickGroupId { scenePicks, dancePicks, mirrorPicks };
+struct PickGroup {
+    const wchar_t* title;
+    std::span<const wchar_t* const> names;
+};
+inline constexpr PickGroup pickGroups[]{
+    {L"Scenes",scenes}, {L"Dance",{danceNames+1,danceCount}}, {L"Mirrors",{mirrors+1,mirrorCount-2}}
+};
+static_assert(sceneCount<32);
+constexpr unsigned everyPick(int group) { return (1u<<pickGroups[group].names.size())-1; }
+
+// The names that are off, each ending in a null, as REG_MULTI_SZ wants them.
+inline std::wstring namesOff(int group, unsigned on) {
+    std::wstring list;
+    for (size_t i=0;i<pickGroups[group].names.size();++i)
+        if (!(on>>i&1)) list.append(pickGroups[group].names[i]).push_back(0);
+    return list;
+}
+// Reads that list, up to an empty name. Unknown names are ignored.
+inline unsigned picksWithout(int group, const wchar_t* list) {
+    unsigned on=everyPick(group);
+    for (std::wstring_view name=list; !name.empty(); name=name.data()+name.size()+1)
+        for (size_t i=0;i<pickGroups[group].names.size();++i)
+            if (name==pickGroups[group].names[i]) on&=~(1u<<i);
+    return on;
+}
+
 struct Mirrors {
     int mode = 0, from = 6, current = 6;
     int remaining = 4;
     float blend = 1, elapsed = 0;
     std::minstd_rand random{std::random_device{}()};
 
-    void select(int choice, bool instant = false) {
+    unsigned currentPick() const {
+        return 1u << (std::find(std::begin(mirrorIds),std::end(mirrorIds),current)-std::begin(mirrorIds)) >> 1;
+    }
+    // Pick another mirror that is on, a preferred one if possible. With none on, show no mirror.
+    int pick(unsigned on, unsigned preferred) {
+        unsigned others = on & ~currentPick();
+        if (others & preferred) others &= preferred;
+        if (!others) return on ? current : mirrorIds[mirrorCount-1];
+        for (int skip = random() % std::popcount(others); skip; --skip) others &= others-1;
+        return mirrorIds[1+std::countr_zero(others)];
+    }
+    void select(int choice, bool instant = false, unsigned on = everyPick(mirrorPicks), unsigned preferred = 0) {
         mode = (choice + mirrorCount) % mirrorCount;
-        int next = mirrorIds[mode];
-        if (!mode) {
-            do next = mirrorIds[1 + random() % (mirrorCount - 2)]; while (next == current);
+        int next = mode ? mirrorIds[mode] : pick(on,preferred);
+        // Staying on the same mirror lets a running fade finish.
+        if (instant || next != current) {
+            from = current;
+            current = next;
+            blend = instant ? 1.f : 0.f;
         }
-        from = current;
-        current = next;
-        blend = instant || from == current ? 1.f : 0.f;
         elapsed = 0;
         remaining = random() % 2 ? 4 : 8;
     }
-    void advance(float dt, bool beat, bool hold = false) {
+    void advance(float dt, bool beat, bool hold = false, unsigned on = everyPick(mirrorPicks)) {
         blend = std::min(1.f, blend + dt / .62f);
         if (mode) return;
         // Follow musical phrases. Keep moving if the source is quiet or beatless.
         elapsed += dt;
         if (beat) --remaining;
-        if (!hold && ((beat && remaining <= 0) || elapsed >= 9.f)) select(0);
+        if (!hold && ((beat && remaining <= 0) || elapsed >= 9.f)) select(0,false,on);
     }
 };
 
@@ -128,19 +175,20 @@ struct Mirrors {
 struct Shuffle {
     std::vector<int> bag;
     bool first = true;
-    int pick(int current, int size, std::minstd_rand& rng, const int* groups = nullptr) {
+    // At least one item other than the current one must be on.
+    int pick(int current, int size, std::minstd_rand& rng, const int* groups = nullptr, unsigned on = ~0u) {
         if (groups && std::none_of(bag.begin(),bag.end(),[&](int i){return groups[i]!=groups[current];}))
             bag.clear();
         if (bag.empty()) {
             for (int i = 0; i < size; ++i)
-                if (!first || i != current) bag.push_back(i);
+                if ((on>>i&1) && (!first || i != current)) bag.push_back(i);
             first = false;
             std::shuffle(bag.begin(), bag.end(), rng);
             if (bag.back() == current) std::swap(bag.front(),bag.back());
         }
         if (groups) {
             auto candidate = std::find_if(bag.rbegin(),bag.rend(),[&](int i){return groups[i]!=groups[current];});
-            std::iter_swap(candidate,bag.rbegin());
+            if (candidate != bag.rend()) std::iter_swap(candidate,bag.rbegin());
         }
         int result = bag.back();
         bag.pop_back();
@@ -265,15 +313,31 @@ struct DanceRhythm {
 struct DanceDirector {
     int mode=0, groove=0, peak=0, last=0;
     float phase=0, opacity=0, pendingDrop=0;
+    bool leaving=false; // No mode was on at the last pick.
 
-    bool advance(float dt, float period, const Dynamics& d, bool active, float dancerShare=.5f, int selection=6) {
-        constexpr int drops[]{4,3,4,2}, calm[]{5,1}, lively[]{2,3,5,2,1,5};
+    // Return the next mode that is on, or 0 if none are.
+    int pick(bool drop, float intensity, unsigned on) {
+        static constexpr int drops[]{4,3,4,2}, calm[]{5,1}, lively[]{2,3,5,2,1,5};
+        std::span<const int> modes=lively;
+        if (drop) modes=drops;
+        else if (intensity<.48f) modes=calm;
         // Skip the last pick so that no mode comes up twice in a row.
-        auto pick=[&](const auto& modes, int& next) {
-            do mode=modes[next++%std::size(modes)];
-            while (mode==last);
-            last=mode;
-        };
+        auto fits=[&](int id) { return id!=last && (on>>(id-1)&1); };
+        if (std::any_of(modes.begin(),modes.end(),fits)) {
+            int& next=drop ? peak : groove;
+            while (!fits(modes[next%modes.size()])) ++next;
+            return modes[next++%modes.size()];
+        }
+        // Otherwise take the next one in panel order, which can be the last pick again.
+        for (int i=0;i<danceCount;++i) {
+            int id=(last+i)%danceCount+1;
+            if (on>>(id-1)&1) return id;
+        }
+        return 0;
+    }
+
+    bool advance(float dt, float period, const Dynamics& d, bool active, float dancerShare=.5f, int selection=6,
+                 unsigned on=everyPick(dancePicks)) {
         float beats=dt/period;
         pendingDrop=d.elapsed>0 && d.dropAge==0 ? 1.5f : std::max(0.f,pendingDrop-dt);
         bool drop=active && pendingDrop>0;
@@ -290,18 +354,23 @@ struct DanceDirector {
         bool restart=phase>=cycle || (drop && dancerShare>=.5f);
         if (restart) phase=0;
         if (phase<duration) {
-            if (selection!=6) mode=selection;
-            else if (drop && mode!=3) pick(drops,peak);
-            else if (!mode || (restart && !drop)) {
-                if (d.intensity<.48f) pick(calm,groove);
-                else pick(lively,groove);
+            if (selection!=6) {
+                mode=selection;
+                leaving=false;
+            } else if (drop ? mode!=3 || !(on>>2&1) : !mode || restart) {
+                int next=pick(drop,d.intensity,on);
+                leaving=!next;
+                if (next) mode=last=next;
             }
+        }
+        bool showing=phase<duration && !leaving;
+        if (showing) {
             opacity=std::min(1.f,opacity+beats*(drop ? 5.f : 1.5f));
         } else {
             opacity=std::max(0.f,opacity-beats*1.5f);
             if (!opacity) mode=0;
         }
-        return drop && phase<duration;
+        return drop && showing;
     }
 };
 
@@ -455,6 +524,8 @@ struct Show {
     SectionDetector sections;
     Dynamics dynamics;
     Shuffle sceneBag, paletteBag;
+    // What shuffle and Auto may pick, by PickGroupId.
+    std::array<unsigned,3> picks{everyPick(scenePicks),everyPick(dancePicks),everyPick(mirrorPicks)};
     std::minstd_rand rng{std::random_device{}()};
     std::array<float,sceneCount> weights{1}, startWeights{};
     std::array<Color,5> colors = std::to_array(palettes[tidal].stops), startColors{};
@@ -495,6 +566,17 @@ struct Show {
         transition((index + sceneCount) % sceneCount,instant);
         clock.restart();
     }
+    void setPicks(int group, unsigned on) {
+        if (picks[group] == on) return;
+        picks[group] = on;
+        if (group == scenePicks) sceneBag = {};
+    }
+    // Replace a first scene or mirror that is off, without a fade.
+    void start() {
+        unsigned on = picks[scenePicks];
+        if (cycle && on && !(on>>scene&1)) transition(sceneBag.pick(scene,sceneCount,rng,nullptr,on),true);
+        if (!mirror.mode && !(picks[mirrorPicks] & mirror.currentPick())) mirror.select(0,true,picks[mirrorPicks]);
+    }
     void setPalette(int index) {
         paletteBag = {};
         colorChoice = index;
@@ -511,7 +593,7 @@ struct Show {
         for (float level:signal.levels) power+=level*level;
         rhythm.advance(dt,clock.period,beat,std::sqrt(power),dynamics.reference);
         light.advance(dt,beat && rhythm.quiet==0);
-        bool danceDrop=director.advance(dt,clock.period,dynamics,rhythm.active,dancerShare,dancers);
+        bool danceDrop=director.advance(dt,clock.period,dynamics,rhythm.active,dancerShare,dancers,picks[dancePicks]);
         if (motion>0) cast.advance(danceMode(),dt/clock.period,beat,danceDrop,rng);
         else cast.enter(danceMode(),rng);
         // Ease into tempo changes. Never jump to a different pose on a kick.
@@ -534,24 +616,27 @@ struct Show {
         if (major || scheduled) {
             constexpr int warmth[]{0,1,2,2,1,1,2};
             static_assert(std::size(warmth)==paletteCount);
-            int nextScene = sceneBag.pick(scene,sceneCount,rng,major ? family : nullptr);
-            transition(nextScene);
+            float seconds = major ? std::clamp(clock.period*.65f,.18f,.42f) : 2*clock.period;
+            // Without another scene that is on, only the colours and the mirror change.
+            if (picks[scenePicks] & ~(1u<<scene)) {
+                transition(sceneBag.pick(scene,sceneCount,rng,major ? family : nullptr,picks[scenePicks]));
+                duration = seconds;
+            }
             if (major) {
-                duration = std::clamp(clock.period*.65f,.18f,.42f);
                 clock.restart();
                 clock.anchored = true;
                 if (!mirror.mode) {
                     bool radial = mirror.current>=4 && mirror.current<=7;
-                    mirror.select(radial ? 1+rng()%2 : 3+rng()%4);
-                    mirror.mode = 0;
+                    // Left / right or Four-way after a radial mirror, and a radial one otherwise.
+                    mirror.select(0,false,picks[mirrorPicks],radial ? 0b11u : 0b111100u);
                 }
             }
             if (colorChoice == shuffleColors)
-                changePalette(paletteBag.pick(palette,paletteCount,rng,major ? warmth : nullptr),duration);
+                changePalette(paletteBag.pick(palette,paletteCount,rng,major ? warmth : nullptr),seconds);
         }
         // Give the scene change room to breathe before folding the screen again.
         bool nearChange = cycle && clock.age < 1.5f && clock.count >= clock.interval - 2;
-        mirror.advance(dt,beat,progress < 1 || nearChange || dynamics.intensity<.24f);
+        mirror.advance(dt,beat,progress < 1 || nearChange || dynamics.intensity<.24f,picks[mirrorPicks]);
         time += dt * motion * (.085 + .63*dynamics.intensity + sensitivity *
             (dynamics.drive()*(.44*signal.energy+.56*signal.bass+1.45*signal.kick)+3.7*dynamics.burst));
     }

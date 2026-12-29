@@ -50,6 +50,8 @@ To regenerate the contours, install Python with `mediapipe opencv-contrib-python
 
 Install Visual Studio with the Desktop development with C++ workload and Windows SDK. Run `build.cmd`, then launch `Luma.exe`. The native version uses Direct3D 11 and WASAPI loopback to follow playback on the selected output devices.
 
+Press **T** or choose **Adjustments → Shuffle and Auto picks** to switch off scenes, dance modes and mirrors that you don’t want Luma to pick by itself. Everything is on at first, and you can still choose anything by hand. With one scene or mirror on, Luma goes to it and stays there. With one dance mode on, dancers appear only in that mode. With none on, the current scene stays, and Auto shows no dancers or no mirrors. Luma saves these switches for your Windows account and restores them on the next start. **Adjustments → Reset** switches everything on again.
+
 ## Publishing
 
 Send all work PRs to `dev`, the default branch, for human testing. `main` is live at [virtualarenas.com/lightshow](https://virtualarenas.com/lightshow/). Only Mat decides on a release: `node scripts/release.mjs` raises the version, adds the changes to [`CHANGELOG.md`](CHANGELOG.md), merges `dev` into `main` with a merge commit and publishes a GitHub release. He runs it himself, or Hermes runs it after he asks for that release in a chat and agrees to the plan. Kanban workers and scheduled jobs never release. See [release](docs/hosting.md#release), and [hosting](docs/hosting.md) for setup and rollback.
