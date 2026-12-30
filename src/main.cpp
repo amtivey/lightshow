@@ -132,11 +132,7 @@ class App {
             case selectDevice:
                 ui.pinned = index < 0 ? Output{} : ui.outputs.at(index);
                 audio.select(ui.pinned.id);
-                show.dynamics = {};
-                show.rhythm = {};
-                show.director = {};
-                show.mood = {};
-                show.clock.restart();
+                show.sourceChanged();
                 break;
             case footage: {
                 constexpr const wchar_t* videos[]{

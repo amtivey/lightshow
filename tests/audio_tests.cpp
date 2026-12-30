@@ -31,14 +31,20 @@ static void testBands(int rate) {
         for (int i = 0; i < rate; ++i) a.push(0, 0);
         assert(a.signal().energy < .005f);
     }
-    Analyzer pulse(rate);
-    for (int i = 0; i < 4 * rate; ++i) {
-        int n = i % (rate / 2);
-        float x = std::sin(6.2831853f * 68 * n / rate) * std::exp(-50.f * n / rate);
-        pulse.push(x, x);
-        if (n == rate / 25) assert(pulse.signal().kick > .55f);
+    // Auto-gain finds both pulse trains, but only the loud one may start a dance.
+    for (float amplitude:{1.f,.04f}) {
+        Analyzer pulse(rate);
+        Show show;
+        for (int i = 0; i < 4 * rate; ++i) {
+            int n = i % (rate / 2);
+            float x = amplitude * std::sin(6.2831853f * 68 * n / rate) * std::exp(-50.f * n / rate);
+            pulse.push(x, x);
+            if (n == rate / 25) assert(pulse.signal().kick > .55f);
+            if ((i+1)%(rate/60)==0) show.advance(pulse.signal(),1.f/60);
+        }
+        assert(pulse.signal().beats == 8);
+        assert((show.danceOpacity()>0)==(amplitude==1));
     }
-    assert(pulse.signal().beats == 8);
     printf("%d Hz stereo, silence, spectral separation and 120 BPM passed\n", rate);
 }
 
@@ -387,7 +393,7 @@ static void testTrio() {
         for (int i=0;i<1000;++i) {
             // Four seconds of light kicks, then a heavy bass line with bright treble.
             bool kick=i%50<12;
-            input.levels={kick ? (i<400 ? .004f : .15f) : 0,0,0,.025f,i<400 ? 0 : .05f,i<400 ? 0 : .05f};
+            input.levels={kick ? (i<400 ? .004f : .15f) : 0,0,0,i<400 ? .12f : .025f,i<400 ? 0 : .05f,i<400 ? 0 : .05f};
             if (i%50==0) ++input.beats;
             show.advance(input,.01f);
             if (show.danceMode()!=4 || show.danceOpacity()<=0) continue;
@@ -636,7 +642,158 @@ static void testStartAndSaving() {
     puts("Picks apply at the start and survive saving by name");
 }
 
+// As in sequence.test.mjs, play 0.12 s kicks at 60 fps and record gate changes in seconds.
+static std::vector<double> passage(Show& show,int frames,int bpm,float peak=.4f,float between=.15f) {
+    Signal input{};
+    input.beats=show.previous;
+    std::vector<double> changes;
+    double next=0;
+    int last=-60;
+    for (int i=0;i<frames;++i) {
+        if (bpm && i==std::round(next)) {
+            last=i;
+            next+=3600./bpm;
+            ++input.beats;
+        }
+        input.levels[0]=i-last<.12*60 ? peak : between;
+        bool active=show.rhythm.active;
+        double tempo=show.rhythm.tempo;
+        show.advance(input,1.f/60);
+        if (active!=show.rhythm.active) changes.push_back(i/60.);
+        // In particular, don't switch between full and half speed at 159-166 BPM.
+        if (active && show.rhythm.active)
+            assert(std::max(tempo/show.rhythm.tempo,show.rhythm.tempo/tempo)<=1.25);
+    }
+    return changes;
+}
+
+static void testDanceRhythm() {
+    for (int mode=1;mode<=6;++mode) {
+        Show show;
+        show.dancers=mode;
+        show.dancerShare=1;
+        assert(passage(show,15*60,120,.04f,.02f).empty());
+        assert(passage(show,15*60,120,.075f,.03f).empty());
+        assert(passage(show,15*60,0,0,.2f).empty());
+        assert(passage(show,15*60,0,0,0).empty());
+        assert(!show.danceOpacity() && !show.danceBeat);
+        assert(passage(show,30*60,120)==std::vector{3.5});
+        assert(std::abs(show.rhythm.tempo*60-120)<2 && show.danceOpacity()==1);
+
+        // A 20 dB drop fades moving dancers evenly over 36 frames.
+        Signal input=show.signal;
+        int fading=0;
+        for (int i=0;i<100;++i) {
+            input.levels[0]=i%30<8 ? .04f : .015f;
+            if (i%30==0) ++input.beats;
+            double before=show.danceBeat;
+            show.advance(input,1.f/60);
+            if (!show.rhythm.active) ++fading;
+            if (fading==1) assert(std::abs(i/60.-.8)<.1);
+            float expected=std::max(0.f,1-float(fading)/36.f);
+            assert(std::abs(show.danceOpacity()-expected)<1e-5f);
+            if (expected>0) assert(show.danceBeat>before);
+        }
+        assert(!show.danceOpacity() && show.dancers==mode);
+        assert(passage(show,15*60,120)==std::vector{3.5});
+        assert(passage(show,15*60,120,.126f,.047f).empty()); // A 10 dB drop holds.
+        assert(show.danceOpacity()==1);
+    }
+    for (int bpm:{60,75,80,84,159,163,164,166,174,240}) {
+        Show show;
+        show.dancerShare=1;
+        auto changes=passage(show,60*60,bpm,.4f,bpm==84 ? 0 : .15f);
+        if (bpm<84) assert(changes.empty());
+        else {
+            assert(changes.size()==1 && std::abs(changes[0]-420./bpm)<.1);
+            assert(std::abs(show.rhythm.tempo*60-(bpm>159 ? bpm/2. : bpm))<3);
+        }
+        if (bpm==84) {
+            passage(show,6,84); // End just after a hit to isolate the quiet timeout.
+            auto quiet=passage(show,180,0,0,0);
+            assert(quiet.size()==1 && std::abs(quiet[0]-.8)<.05);
+        }
+    }
+    Show threshold, reference;
+    assert(passage(threshold,600,120,.085f,.03f)==std::vector{3.5});
+    passage(reference,60,0,0,.4f);
+    assert(passage(reference,600,120,.09f,.03f)==std::vector{6.});
+
+    Show breakdown, slow;
+    passage(breakdown,15*60+1,120); // Include the kick at 15 s.
+    auto lost=passage(breakdown,8*60,0,0,.2f);
+    assert(lost.size()==1 && std::abs(lost[0]-1.25)<.1 && !breakdown.danceOpacity());
+    assert(passage(breakdown,15*60,120)==std::vector{3.5});
+    assert((passage(breakdown,15*60,100)==std::vector{3.6,8.4}));
+    passage(slow,15*60,120);
+    assert(passage(slow,15*60,60)==std::vector{11.});
+
+    // Same ten minutes of irregular onsets as the web test, gaps of 0.25 to 1.1 s.
+    Show irregular;
+    Signal input{};
+    std::minstd_rand0 rng(13);
+    int next=0, last=0;
+    for (int i=0;i<600*60;++i) {
+        if (i==next) {
+            ++input.beats;
+            last=i;
+            next+=int(std::round(15+51.*double(rng())/rng.modulus));
+        }
+        input.levels[0]=i-last<8 ? .4f : .15f;
+        irregular.advance(input,1.f/60);
+        assert(!irregular.rhythm.active && !irregular.danceOpacity());
+    }
+
+    // Miss every fourth beat. A peak five frames late counts from onset; six is too late.
+    for (int delay:{5,6}) {
+        DanceRhythm rhythm;
+        for (int i=0;i<600;++i) {
+            bool kick=i/30%4!=3;
+            rhythm.advance(1./60,kick && i%30==0,kick && i%30<delay ? 0 : .15f,.4f);
+            assert(rhythm.active==(delay==5 && i>=270+delay));
+            if (i==270+delay && delay==5) assert(std::abs(rhythm.clock-rhythm.hits[7]-delay/60.)<1e-9);
+        }
+    }
+    for (float ref:{.2f,1.f}) {
+        DanceRhythm rhythm;
+        auto play=[&](float level) {
+            for (int i=0;i<240;++i) rhythm.advance(1./60,i%30==0,level,ref);
+            return rhythm.active;
+        };
+        float enter=ref==1 ? .25f : .08f, exit=ref==1 ? .17f : .055f;
+        assert(!play(enter-.001f) && play(enter) && play(exit) && !play(exit-.001f));
+    }
+    for (bool off:{false,true}) {
+        Show show;
+        passage(show,300,120);
+        show.sourceChanged();
+        assert(!show.rhythm.active && show.danceOpacity()==1);
+        passage(show,18,0,0,0);
+        float opacity=show.danceOpacity();
+        assert(std::abs(opacity-.5)<1e-5);
+        show.paused=true;
+        passage(show,60,0,0,0);
+        assert(show.danceOpacity()==opacity);
+        if (off) show.dancers=0;
+        else show.dancerShare=0;
+        assert(!show.danceOpacity());
+    }
+    // Subdivisions drive scenes at full speed, but not dance phrases, edits or motion.
+    Show fast;
+    fast.dancers=4;
+    fast.dancerShare=1;
+    passage(fast,300,240);
+    assert(std::abs(fast.clock.period-.25)<.01 && std::abs(fast.director.phase-6.5)<.2);
+    fast.cast.together=8;
+    fast.danceFX.age=0;
+    passage(fast,60,0);
+    assert(std::abs(fast.cast.together-6)<.1 && std::abs(fast.danceFX.age-2)<.1);
+    assert(std::abs(fast.danceRate-fast.rhythm.tempo*(.65+.58*fast.dynamics.intensity))<.05);
+    puts("Dance gate, tempo, pre-gain levels, breakdowns and moving fades passed");
+}
+
 int main(int argc, char**) {
+    testDanceRhythm();
     testTiming();
     testAuto();
     testScenePicks();
@@ -748,16 +905,18 @@ int main(int argc, char**) {
         play(.002f,true,120);
         play(.12f,false,120);
         assert(!dance.danceOpacity() && !dance.danceBeat);
-        play(.12f,true,120);
+        play(.12f,true,240);
         assert(dance.danceOpacity()==1 && dance.danceBeat>0);
         play(.12f,false,120);
         assert(!dance.danceOpacity());
-        play(.12f,true,120);
+        play(.12f,true,240);
         assert(dance.danceOpacity()==1);
-        play(0,false,40);
+        play(0,false,60);
+        assert(dance.danceOpacity()>0 && dance.danceOpacity()<1);
+        play(0,false,30);
         assert(!dance.danceOpacity());
         dance.dancerShare=0;
-        play(.12f,true,120);
+        play(.12f,true,240);
         assert(!dance.danceOpacity());
     }
     testDanceLight();
