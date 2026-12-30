@@ -4,6 +4,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <numbers>
 #include <random>
 #include <span>
 #include <string>
@@ -286,27 +287,84 @@ struct Mood {
     }
 };
 
+// Keep these limits in step with DANCE in web/sequence.js.
+namespace dance {
+constexpr float LOUD_ENTER=.08f, LOUD_EXIT=.055f, RELATIVE_ENTER=.25f, RELATIVE_EXIT=.17f;
+constexpr double QUIET_HOLD=.8, KICK_PEAK=.09;
+constexpr double TEMPO_MIN=1.4, TEMPO_MAX=2.65, TEMPO_SLACK=.05, TEMPO_STEP=1.015, TEMPO_KEEP=1.25;
+constexpr int HITS_MIN=8, HITS_KEPT=13;
+constexpr double GRID_ENTER=.80, GRID_EXIT=.55, COVER_ENTER=.64, COVER_EXIT=.56, COVER_WINDOW=.17;
+constexpr double LOST_BEATS=2.5;
+constexpr float FADE_OUT=.6f;
+}
+
 struct DanceRhythm {
-    float age=10, quiet=10, pending=0, spacing=0;
-    int hits=0;
+    double clock=0, quiet=10, pending=0, onset=0, tempo=2;
+    std::array<double,dance::HITS_KEPT> hits{};
+    int count=0;
     bool active=false;
-    void advance(float dt,float period,bool beat,float rms,float reference) {
-        age+=dt;
-        bool loud=rms>=std::max(.014f,reference*.17f);
-        quiet=loud ? 0 : quiet+dt;
-        if (beat) pending=.09f;
-        if (age>std::clamp(period*1.8f,.8f,1.4f)) hits=0;
-        if (pending>0 && loud) {
-            if (hits==2) {
-                float ratio=age/spacing;
-                if (std::min({std::abs(2*ratio-1),std::abs(ratio-1),std::abs(.5f*ratio-1)})>=.24f) hits=1;
+
+    float period() const { return float(1/tempo); }
+    void close() { active=false; count=0; }
+
+    // Fit an eighth-note grid only on hits. Aligned phases give a grid score near 1.
+    double measure() const {
+        using namespace dance;
+        if (count<HITS_MIN) return 0;
+        auto times=std::span(hits).first(count);
+        double slack=active ? TEMPO_SLACK : 0;
+        double needGrid=active ? GRID_EXIT : GRID_ENTER, needCover=active ? COVER_EXIT : COVER_ENTER;
+        double best=1, result=0;
+        bool kept=false;
+        for (double f=TEMPO_MIN*(1-slack);f<=TEMPO_MAX*(1+slack);f*=TEMPO_STEP) {
+            double x=0, y=0;
+            for (double t:times) {
+                double p=4*std::numbers::pi*f*(t-times.front());
+                x+=std::cos(p);
+                y+=std::sin(p);
             }
-            spacing=age;
-            hits=std::min(3,hits+1);
-            age=pending=0;
+            double grid=std::hypot(x,y)/count;
+            if (grid<needGrid) continue;
+            // Either half can be the beat. Count distinct beats so slow pulses can't double up.
+            double phase=std::atan2(y,x)/(4*std::numbers::pi);
+            int covered=0;
+            for (double side:{0.,.5}) {
+                int n=0;
+                double last=-1;
+                for (double t:times) {
+                    double beat=(t-times.front())*f-phase+side, k=std::round(beat);
+                    if (std::abs(beat-k)<COVER_WINDOW && k!=last) { ++n; last=k; }
+                }
+                covered=std::max(covered,n);
+            }
+            double cover=covered/((times.back()-times.front())*f+1);
+            double score=std::min(grid/needGrid,cover/needCover);
+            // The hold range can fit a beat and its half. Prefer the current tempo.
+            bool closeTempo=active && std::max(f/tempo,tempo/f)<TEMPO_KEEP;
+            if (score<1 || (kept && !closeTempo)) continue;
+            if (score>=best || (closeTempo && !kept)) { best=score; result=f; kept=closeTempo; }
         }
-        pending=std::max(0.f,pending-dt);
-        active=hits>=3 && quiet<.35f;
+        return result;
+    }
+
+    void advance(double dt,bool beat,float rms,float reference) {
+        using namespace dance;
+        clock+=dt;
+        bool loud=rms>=std::max(active ? LOUD_EXIT : LOUD_ENTER,reference*(active ? RELATIVE_EXIT : RELATIVE_ENTER));
+        quiet=loud ? 0 : quiet+dt;
+        // Allow a kick to peak after detection, but time it from the onset.
+        if (beat) { pending=KICK_PEAK; onset=clock; }
+        if (pending>0 && loud) {
+            pending=0;
+            if (count==HITS_KEPT) std::shift_left(hits.begin(),hits.end(),1);
+            else ++count;
+            hits[count-1]=onset;
+            if (double measured=measure()) { tempo=measured; active=true; }
+            else if (active) close();
+        }
+        pending=std::max(0.,pending-dt);
+        double lost=LOST_BEATS/(active ? tempo : TEMPO_MIN);
+        if (quiet>=QUIET_HOLD || (count && clock-hits[count-1]>=lost)) close();
     }
 };
 
@@ -344,7 +402,7 @@ struct DanceDirector {
         if (drop) pendingDrop=0;
         if (!active || !selection || dancerShare<=0) {
             phase=0;
-            opacity=std::max(0.f,opacity-dt*7);
+            opacity=std::max(0.f,opacity-dt/dance::FADE_OUT);
             if (!opacity || !selection || dancerShare<=0) { mode=0; opacity=0; }
             return false;
         }
@@ -583,6 +641,12 @@ struct Show {
         if (index == followMusic) mood.cooldown = 0;
         else changePalette(index == shuffleColors ? paletteBag.pick(palette,paletteCount,rng) : index,2*clock.period);
     }
+    void sourceChanged() {
+        dynamics = {};
+        rhythm = {}; // Keep the director so the current dancers fade out.
+        mood = {};
+        clock.restart();
+    }
     void advance(const Signal& input, float dt) {
         bool beat = input.beats > previous;
         previous = input.beats;
@@ -591,18 +655,19 @@ struct Show {
         dynamics.advance(signal,dt);
         float power=0;
         for (float level:signal.levels) power+=level*level;
-        rhythm.advance(dt,clock.period,beat,std::sqrt(power),dynamics.reference);
+        rhythm.advance(dt,beat,std::sqrt(power),dynamics.reference);
         light.advance(dt,beat && rhythm.quiet==0);
-        bool danceDrop=director.advance(dt,clock.period,dynamics,rhythm.active,dancerShare,dancers,picks[dancePicks]);
-        if (motion>0) cast.advance(danceMode(),dt/clock.period,beat,danceDrop,rng);
+        float dancePeriod=rhythm.period();
+        bool danceDrop=director.advance(dt,dancePeriod,dynamics,rhythm.active,dancerShare,dancers,picks[dancePicks]);
+        if (motion>0) cast.advance(danceMode(),dt/dancePeriod,beat,danceDrop,rng);
         else cast.enter(danceMode(),rng);
         // Ease into tempo changes. Never jump to a different pose on a kick.
-        double rate = std::clamp(1. / clock.period, 1.5, 2.65);
+        double rate = rhythm.tempo;
         rate *= .65+.58*dynamics.intensity+.42*dynamics.burst;
         if (beat) rate += .42*(std::round(danceBeat)-danceBeat);
         danceRate += (rate-danceRate)*(1-std::exp(-dt*6));
-        if (rhythm.active) danceBeat += dt*danceRate*motion;
-        danceFX.advance(dt,clock.period,beat,dynamics,signal,danceBeat);
+        if (rhythm.active || director.opacity>0) danceBeat += dt*danceRate*motion;
+        danceFX.advance(dt,dancePeriod,beat,dynamics,signal,danceBeat);
         beatAge = beat ? 0 : beatAge + dt;
         if (progress < 1) fade(dt);
         if (colorProgress < 1) fadeColors(dt);
