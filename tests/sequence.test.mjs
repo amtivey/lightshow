@@ -162,7 +162,7 @@ test('Default Auto at 50% waits for a beat and starts without user input',()=>{
   assert.equal(show.dancers,6);
   assert.equal(show.dancerShare,.5);
   assert.equal(show.danceOpacity,0);
-  for(let i=0;i<120;i++) show.advance(1/60,i%30===0,[.1,0,0,0,0,0]);
+  for(let i=0;i<240;i++) show.advance(1/60,i%30===0,[.1,0,0,0,0,0]);
   assert.ok(show.danceMode>0 && show.danceOpacity>0);
 });
 
@@ -176,7 +176,7 @@ test('Dancers ease into faster music, advance through kicks and freeze on pause'
   assert.equal(quiet,0);
   show.dynamics.intensity=1;
   const levels=[.1,0,0,0,0,0];
-  for(let i=0;i<90;i++) show.advance(1/60,i%30===0,levels);
+  for(let i=0;i<240;i++) show.advance(1/60,i%30===0,levels);
   for(let i=0;i<120;i++) {
     const before=show.danceBeat;
     show.advance(1/60,i%30===0,levels);
@@ -219,6 +219,182 @@ test('All three traced performances decode into closed paths and wrap in either 
   assert.equal(new Set([studioFrames,stageFrames,windowFrames].map(frames=>JSON.stringify(draw(frames,0)))).size,3);
 });
 
+// Play a passage at 60 fps. Levels are on the native scale, before automatic gain.
+function passage(show,seconds,bpm,peak=.4,between=.15) {
+  const levels=[0,0,0,0,0,0], changes=[];
+  let last=-Infinity, next=bpm ? 0 : Infinity;
+  for(let i=0;i<seconds*60;i++) {
+    const beat=i===Math.round(next);
+    if(beat) { last=i; next+=3600/bpm; }
+    levels[0]=(i-last<.12*60 ? peak : between)/3.14;
+    const active=show.rhythm.active;
+    show.advance(1/60,beat,levels);
+    if(show.rhythm.active!==active) changes.push(i/60);
+  }
+  return changes;
+}
+
+test('Faint beats, ambient sound and silence never bring dancers on in any mode',()=>{
+  for(let dancers=1;dancers<=6;dancers++) {
+    const show=Object.assign(new Sequence(16,colors),{dancers,dancerShare:1});
+    for(const [bpm,peak,between] of [[120,.04,.02],[120,.075,.03],[0,0,.2],[0,0,0]]) {
+      assert.deepEqual(passage(show,15,bpm,peak,between),[]);
+      assert.equal(show.danceOpacity,0);
+    }
+  }
+});
+
+test('Eight steady hits open the gate without flicker in Auto and every manual mode',()=>{
+  for(let dancers=1;dancers<=6;dancers++) {
+    const show=Object.assign(new Sequence(16,colors),{dancers,dancerShare:1});
+    assert.deepEqual(passage(show,30,120),[3.5]);
+    assert.ok(Math.abs(show.rhythm.tempo*60-120)<2);
+    assert.equal(show.danceOpacity,1);
+    assert.equal(show.dancers,dancers);
+  }
+});
+
+test('Slow beats are not doubled, but fast hits count at half speed',()=>{
+  for(const bpm of [60,75,80,84,159,174,240]) {
+    const show=Object.assign(new Sequence(16,colors),{dancerShare:1});
+    const changes=passage(show,30,bpm,.4,bpm===84 ? 0 : .15);
+    if(bpm<84) assert.deepEqual(changes,[]);
+    else {
+      assert.equal(changes.length,1,bpm+' BPM');
+      assert.ok(Math.abs(changes[0]-7*60/bpm)<.1);
+      assert.ok(Math.abs(show.rhythm.tempo*60-(bpm>159 ? bpm/2 : bpm))<3);
+    }
+  }
+});
+
+test('Dancers never switch between full and half speed on a steady beat',()=>{
+  for(const bpm of [159,163,164,166]) {
+    const show=Object.assign(new Sequence(16,colors),{dancerShare:1}), {rhythm}=show;
+    const advance=rhythm.advance.bind(rhythm);
+    let jumps=0;
+    rhythm.advance=(...args)=>{
+      const {active,tempo}=rhythm;
+      advance(...args);
+      if(active && rhythm.active && Math.max(rhythm.tempo/tempo,tempo/rhythm.tempo)>1.25) jumps++;
+    };
+    assert.equal(passage(show,60,bpm).length,1,bpm+' BPM');
+    assert.equal(jumps,0,bpm+' BPM');
+  }
+});
+
+test('Level and reference both use the native scale',()=>{
+  const level=new Sequence(16,colors);
+  assert.deepEqual(passage(level,10,120,.085,.03),[3.5]);
+  const reference=new Sequence(16,colors);
+  passage(reference,1,0,0,.4);
+  assert.deepEqual(passage(reference,10,120,.09,.03),[6]);
+});
+
+test('Silence closes the gate after 0.8 s, before the missing hits do',()=>{
+  const show=new Sequence(16,colors);
+  passage(show,15,84);
+  // Stop just after a kick, when 2.5 missing beats would take about 1.7 s more.
+  passage(show,.1,84);
+  assert.equal(show.rhythm.active,true);
+  const closed=passage(show,3,0,0,0);
+  assert.equal(closed.length,1);
+  assert.ok(Math.abs(closed[0]-.8)<.05);
+});
+
+test('A breakdown clears the hit history and a tempo change must qualify again',()=>{
+  const show=Object.assign(new Sequence(16,colors),{dancerShare:1});
+  passage(show,15+1/60,120); // Include the last kick at 15 s.
+  const lost=passage(show,8,0,0,.2);
+  assert.equal(lost.length,1);
+  assert.ok(Math.abs(lost[0]-1.25)<.1);
+  assert.equal(show.danceOpacity,0);
+  assert.deepEqual(passage(show,15,120),[3.5]);
+  assert.deepEqual(passage(show,15,100),[3.6,8.4]);
+  const slow=new Sequence(16,colors);
+  passage(slow,15,120);
+  // With a kick exactly at the switch, the grid still covers 13 of 23 beats at 10 s.
+  assert.deepEqual(passage(slow,15,60),[11]);
+});
+
+test('The gate times late peaks from onset, tolerates missing beats and rejects late noise',()=>{
+  for(const delay of [5,6]) {
+    const rhythm=new Sequence(16,colors).rhythm;
+    for(let i=0;i<600;i++) {
+      const kick=Math.floor(i/30)%4!==3;
+      rhythm.advance(1/60,kick && i%30===0,kick && i%30<delay ? 0 : .15,.4);
+      assert.equal(rhythm.active,delay===5 && i>=270+delay);
+      if(i===270+delay && delay===5) assert.ok(Math.abs(rhythm.clock-rhythm.hits.at(-1)-delay/60)<1e-9);
+    }
+  }
+});
+
+test('The absolute and relative floors are lower once dancers are on',()=>{
+  for(const [reference,enter,exit] of [[.2,.08,.055],[1,.25,.17]]) {
+    const rhythm=new Sequence(16,colors).rhythm;
+    const play=level=>{
+      for(let i=0;i<240;i++) rhythm.advance(1/60,i%30===0,level,reference);
+      return rhythm.active;
+    };
+    assert.equal(play(enter-.001),false);
+    assert.equal(play(enter),true);
+    assert.equal(play(exit),true);
+    assert.equal(play(exit-.001),false);
+  }
+});
+
+test('A 10 dB drop holds; a 20 dB drop fades moving dancers evenly in all modes',()=>{
+  for(let dancers=1;dancers<=6;dancers++) {
+    const show=Object.assign(new Sequence(16,colors),{dancers,dancerShare:1});
+    passage(show,15,120);
+    const quiet=[0,0,0,0,0,0];
+    let fading=0;
+    for(let i=0;i<100;i++) {
+      quiet[0]=(i%30<8 ? .04 : .015)/3.14;
+      const before=show.danceBeat;
+      show.advance(1/60,i%30===0,quiet);
+      if(!show.rhythm.active) fading++;
+      if(fading===1) assert.ok(Math.abs(i/60-.8)<.1);
+      const expected=Math.max(0,1-fading/36);
+      assert.ok(Math.abs(show.danceOpacity-expected)<1e-9);
+      if(expected>0) assert.ok(show.danceBeat>before);
+    }
+    assert.equal(show.danceOpacity,0);
+    assert.equal(show.dancers,dancers);
+    assert.deepEqual(passage(show,15,120),[3.5]);
+    assert.deepEqual(passage(show,15,120,.126,.047),[]);
+    assert.equal(show.danceOpacity,1);
+  }
+});
+
+test('Pause freezes the fade, but Off and 0% hide dancers immediately',()=>{
+  for(const setting of [{dancers:0},{dancerShare:0}]) {
+    const show=new Sequence(16,colors);
+    passage(show,5,120);
+    passage(show,1,0,0,0);
+    const opacity=show.danceOpacity;
+    assert.ok(opacity>0 && opacity<1);
+    show.paused=true;
+    passage(show,1,0,0,0);
+    assert.equal(show.danceOpacity,opacity);
+    Object.assign(show,setting);
+    assert.equal(show.danceOpacity,0);
+  }
+});
+
+test('Fast subdivisions drive dance phrases, edits and motion at half the scene speed',()=>{
+  const show=Object.assign(new Sequence(16,colors),{dancers:4,dancerShare:1,cycle:false});
+  passage(show,5,240);
+  assert.ok(Math.abs(show.period-.25)<.01);
+  assert.ok(Math.abs(show.rhythm.period-.5)<.02);
+  assert.ok(Math.abs(show.director.phase-6.5)<.2);
+  show.cast.together=8;
+  show.danceFX.age=0;
+  passage(show,1,0);
+  assert.ok(Math.abs(show.cast.together-6)<.1);
+  assert.ok(Math.abs(show.danceFX.age-2)<.1);
+  assert.ok(Math.abs(show.danceRate-show.rhythm.tempo*(.65+.58*show.dynamics.intensity))<.05);
+});
+
 test('All dancer modes require audible recurring beats and stop on quiet or sustained audio',()=>{
   for(let mode=1;mode<=6;mode++) {
     const show=new Sequence(16,colors);
@@ -231,13 +407,13 @@ test('All dancer modes require audible recurring beats and stop on quiet or sust
     play(.1,true,30);
     assert.equal(show.danceOpacity,0);
     assert.equal(show.danceBeat,0);
-    play(.1,true);
+    play(.1,true,240);
     assert.equal(show.danceOpacity,1);
     play(.1,false);
     assert.equal(show.danceOpacity,0);
-    play(.1,true);
+    play(.1,true,240);
     assert.equal(show.danceOpacity,1);
-    play(.001,true,45);
+    play(.001,true,90);
     assert.equal(show.danceOpacity,0);
     const frozen=show.danceBeat;
     play(0,false);
@@ -276,13 +452,20 @@ test('Auto uses every mode in calm, lively and drop-heavy music without picking 
 });
 
 test('An isolated bass hit and irregular onsets do not start a dance',()=>{
-  const rhythm=new Sequence(16,colors).rhythm;
-  for(const gap of [.25,.6,.4,.6,.4,.6]) {
-    rhythm.advance(gap,.5,true,.12,.12);
-    assert.equal(rhythm.active,false);
+  const show=Object.assign(new Sequence(16,colors),{dancerShare:1});
+  show.advance(1/60,true,[.12,0,0,0,0,0]);
+  assert.deepEqual(passage(show,2,0),[]);
+  let seed=13, next=0, last=0;
+  for(let i=0;i<600*60;i++) {
+    const beat=i===next;
+    if(beat) {
+      last=i;
+      seed=seed*16807%2147483647;
+      next+=Math.round(15+51*seed/2147483647);
+    }
+    show.advance(1/60,beat,[(i-last<.12*60 ? .4 : .15)/3.14,0,0,0,0,0]);
+    assert.equal(show.danceOpacity,0);
   }
-  rhythm.advance(.6,.5,true,.12,.12);
-  assert.equal(rhythm.active,true);
 });
 
 test('Dance edits repeat and reverse a shared beat while trails follow the edited poses',()=>{
@@ -664,7 +847,7 @@ test('A real bass drop never pulls Trio together, by hand or in Auto',()=>{
     for(let i=0;i<1000;i++) {
       // Four seconds of light kicks, then a heavy bass line with bright treble.
       const kick=i%50<12;
-      show.advance(.01,i%50===0,i<400 ? [kick ? .004 : 0,0,0,.025,0,0] : [kick ? .15 : 0,0,0,.025,.05,.05]);
+      show.advance(.01,i%50===0,i<400 ? [kick ? .004 : 0,0,0,.06,0,0] : [kick ? .15 : 0,0,0,.025,.05,.05]);
       if(show.danceMode!==4 || !show.danceOpacity) continue;
       const now=frame().lanes;
       if(show.cast.together>0) group++;
@@ -688,7 +871,7 @@ async function startApp({saved={},hash='',storage,build,session={},fetch}={}) {
   const listen=(type,fn)=>(listeners[type]??=[]).push(fn);
   const element=()=>({
     style:{},dataset:{},classList:{add(){},remove(){},toggle(){}},open:false,
-    setAttribute(){},getAttribute(){},insertAdjacentHTML(){},replaceWith(){},pause(){},
+    setAttribute(){},getAttribute(){},insertAdjacentHTML(){},replaceWith(){},pause(){},focus(){},
     appendChild:child=>child,cloneNode:element,getContext:()=>({}),
     showModal(){assert.equal(this.open,false);this.open=true;},
     close(){this.open=false;this.onclose?.();}
@@ -718,15 +901,34 @@ async function startApp({saved={},hash='',storage,build,session={},fetch}={}) {
   };
   const scripts=[...source('index.html').matchAll(/<script src="([\w-]+\.js)">/g)].map(match=>source(match[1]));
   const {show,sound,...app}=runInNewContext(scripts.join('\n')+
-    '\n;({show,sound,sliders,settings,scene,palette,shuffle,chooseMirror,setDanceMode})',page);
+    '\n;({show,sound,sliders,settings,scene,palette,shuffle,chooseMirror,setDanceMode,pickGroups,setPicks,'+
+    'hidePicture() { render=()=>{}; }})',page);
   sound.play=async file=>{played.push(file);};
   const settle=()=>new Promise(resolve=>setImmediate(resolve));
   await settle();
-  return {...app,$,show,frames,played,saved,settle,session,timers,reloads,document:page.document,
+  return {...app,pickGroups:[...app.pickGroups],$,show,sound,frames,played,saved,settle,session,timers,reloads,document:page.document,
     fire(type,event={}) {
       for(const fn of listeners[type]) fn({preventDefault(){},target:{matches:()=>false,closest:()=>null},...event});
     }};
 }
+
+test('Changing source forgets the beat but keeps the current dancers for the fade',async()=>{
+  const {show,sound}=await startApp();
+  show.dancerShare=1;
+  passage(show,5,120);
+  const mode=show.danceMode;
+  assert.ok(mode>0);
+  sound.stop();
+  sound.mode='file';
+  sound.changed();
+  assert.equal(show.rhythm.active,false);
+  assert.equal(show.danceOpacity,1);
+  passage(show,.3,120);
+  assert.equal(show.danceMode,mode);
+  assert.ok(Math.abs(show.danceOpacity-.5)<1e-9);
+  passage(show,.7,0);
+  assert.equal(show.danceOpacity,0);
+});
 
 test('The first start holds the visuals until the viewer continues',async()=>{
   const app=await startApp();
@@ -811,7 +1013,8 @@ function look({$,show,sliders}) {
 const settingsIn=saved=>JSON.parse(saved['luma.settings']);
 const stored=values=>({'luma.settings':JSON.stringify({version:1,...values})});
 const custom={sensitivity:150,motion:40,glow:0,psychedelia:0,dancerShare:80,
-  dance:'Pop',mirror:'Lotus',scene:'Galaxy',palette:'Ember',shuffle:false,beats:32};
+  dance:'Pop',mirror:'Lotus',scene:'Galaxy',palette:'Ember',shuffle:false,beats:32,
+  scenesOff:['Silk','Torus'],danceOff:['Haze'],mirrorsOff:['Tiles']};
 
 test('The first visit starts with the defaults and saves nothing',async()=>{
   const app=await startApp();
@@ -836,6 +1039,7 @@ test('Every setting comes back after a reload, in the picture and in its control
   app.chooseMirror(4);
   app.shuffle(false,32);
   for(const el of app.sliders) { el.value=String(custom[el.id]); el.oninput({}); }
+  for(const group of app.pickGroups) app.setPicks(group,custom[group.off]);
   assert.deepEqual(app.saved,{}); // The save waits for the last change.
   app.fire('pagehide');
   assert.deepEqual(settingsIn(app.saved),{version:1,...custom});
@@ -917,6 +1121,315 @@ test('With blocked or full storage the settings still work until the page closes
     app.$('#reset').onclick();
     assert.equal(app.show.scene,0);
   }
+});
+
+// Plays scene changes on the beat count, or at sections, and lists the scenes.
+function scenePicks(show,section,n=200) {
+  Object.assign(show,{interval:1,anchored:true,sinceBeat:0});
+  show.sections.advance=()=>section;
+  return Array.from({length:n},()=>{ show.advance(.5,true,[.2,0,0,0,0,0]); return show.scene; });
+}
+
+test('Shuffle covers only the scenes that are on, on the count and at sections',()=>{
+  for(const section of [false,true]) {
+    // All of 0, 3 and 11 are one family, so sections can't always contrast.
+    for(const on of [[1,2,5,9],[0,3,11],[4,12]]) {
+      const show=new Sequence(16,colors);
+      show.scenesOn=on;
+      const seen=scenePicks(show,section);
+      assert.deepEqual([...new Set(seen)].sort((a,b)=>a-b),on);
+      seen.forEach((scene,i)=>assert.notEqual(scene,seen[i-1]));
+    }
+  }
+});
+
+test('A section change leaves the family if a scene that is on allows it',()=>{
+  const family=[0,1,2,0,3,2,4,3,0,1,1,0,4,2,3,1];
+  const show=new Sequence(16,colors);
+  show.scenesOn=[0,3,8,11,1];
+  let last=0;
+  for(const scene of scenePicks(show,true)) {
+    if(family[last]===0) assert.equal(scene,1);
+    last=scene;
+  }
+});
+
+test('One scene on is reached once and none on keeps the scene, while colours and mirrors change',()=>{
+  const Mirrors=runInNewContext(source('mirrors.js')+'\nMirrors');
+  for(const section of [false,true]) for(const [on,expected] of [[[5],5],[[],7]]) {
+    const show=new Sequence(16,colors);
+    show.mirror=new Mirrors();
+    show.transition(7,0);
+    show.advance(2,false);
+    show.scenesOn=on;
+    scenePicks(show,section,1);
+    assert.equal(show.scene,expected);
+    show.advance(2,false,section ? undefined : [.2,0,0,0,0,0]);
+    assert.equal(show.progress,1);
+    for(let i=0;i<20;i++) {
+      const {palette}=show, mirror=show.mirror.current;
+      scenePicks(show,section,1);
+      assert.equal(show.scene,expected);
+      assert.equal(show.progress,1); // No new fade.
+      assert.notEqual(show.palette,palette);
+      if(section) assert.notEqual(show.mirror.current,mirror);
+    }
+  }
+});
+
+// Lists Auto's picks, with a bass drop every gap steps.
+function dancePicks(on,intensity,gap=0,n=20000) {
+  const d=new Sequence(16,colors).director, picks=[];
+  let phase=Infinity, mode=0;
+  for(let i=0;i<n;i++) {
+    d.advance(.1,.5,{elapsed:4,dropAge:gap && i%gap===0 ? 0 : 8,intensity},true,.5,6,on);
+    if(d.mode && (d.mode!==mode || d.phase<phase)) picks.push(d.mode);
+    ({phase,mode}=d);
+  }
+  return picks;
+}
+
+test('Auto never picks a dance mode that is off, in calm, lively and drop-heavy music',()=>{
+  // Every set of modes, including those that miss a whole list, and one or none.
+  for(let set=0;set<32;set++) {
+    const on=[1,2,3,4,5].filter(mode=>set&1<<(mode-1));
+    for(const [intensity,gap] of [[.2,0],[.8,0],[.2,207],[.8,207]]) {
+      const picks=dancePicks(on,intensity,gap,4000);
+      assert.ok(picks.every(mode=>on.includes(mode)),on.join());
+      assert.equal(picks.length>20,on.length>0);
+    }
+  }
+  // Without a mode from the list, go through the others in panel order.
+  assert.deepEqual(dancePicks([2,3,4],.2).slice(0,5),[2,3,4,2,3]);
+});
+
+test('With no dance mode on the dancers finish, fade out and return when one is switched on',()=>{
+  const calm={elapsed:4,dropAge:8,intensity:.2}, drop={...calm,dropAge:0};
+  for(const share of [.5,1]) {
+    const d=new Sequence(16,colors).director;
+    const play=(beats,on,now=calm)=>d.advance(beats/2,.5,now,true,share,6,on);
+    for(let i=0;i<4;i++) play(1,[1,2,3,4,5]);
+    const {mode}=d;
+    for(let i=0;i<3;i++) play(1,[]);
+    assert.deepEqual([d.mode,d.opacity],[mode,1]); // Not cut off.
+    for(let i=0;i<8;i++) play(1,[]);
+    assert.equal(d.opacity,share===1 ? 1 : 0);
+    while(d.phase!==0) play(1,[]);
+    if(share===1) assert.equal(d.opacity,0);
+    for(let i=0;i<40;i++) {
+      assert.equal(play(1,[],i%5 ? calm : drop),false);
+      assert.deepEqual([d.mode,d.opacity],[0,0]);
+    }
+    while(d.phase!==2) play(1,[]);
+    play(1,[4]);
+    assert.deepEqual([d.mode,d.phase,d.opacity],[4,3,1]); // The count goes on.
+  }
+});
+
+test('A bass drop keeps Pop only while it is on',()=>{
+  const drop={elapsed:4,dropAge:0,intensity:.8};
+  for(const [on,expected] of [[[1,2,3,4,5],3],[[1,2,4,5],4],[[1],1]]) {
+    const d=Object.assign(new Sequence(16,colors).director,{mode:3,last:3,phase:3,opacity:1});
+    assert.equal(d.advance(.01,.5,drop,true,.5,6,on),true);
+    assert.equal(d.mode,expected);
+  }
+  const d=Object.assign(new Sequence(16,colors).director,{mode:3,last:3,phase:3,opacity:1});
+  assert.equal(d.advance(.1,.5,drop,true,.5,6,[]),false);
+  assert.ok(d.mode===3 && d.opacity>.6 && d.opacity<.8); // Fades as usual.
+});
+
+test('Auto keeps to the mirrors that are on, on the timer and at sections',()=>{
+  const Mirrors=runInNewContext(source('mirrors.js')+'\nMirrors');
+  const run=(on,section)=>{
+    const show=new Sequence(16,colors);
+    show.mirrorsOn=on;
+    show.mirror=new Mirrors();
+    show.sections.advance=()=>section;
+    return Array.from({length:300},()=>{
+      show.advance(.5,true,[.2,0,0,0,0,0]);
+      if(!section) show.mirror.advance(.5,true,false,on);
+      return show.mirror.current;
+    });
+  };
+  for(const section of [false,true]) {
+    for(const on of [[1,3,8],[4,5],[8,6],section ? [1,3,4,5,6,7] : [1,3,4,5,6,7,8]]) {
+      const seen=run(on,section).filter((id,i,all)=>i>20);
+      assert.deepEqual([...new Set(seen)].sort(),[...on].sort());
+      if(section) seen.forEach((id,i)=>assert.notEqual(id,seen[i-1]));
+    }
+    assert.ok(run([3],section).slice(20).every(id=>id===3));
+    assert.ok(run([],section).slice(20).every(id=>id===9));
+  }
+  // At sections the usual ones come first, and staying doesn't cut a fade short.
+  const mirror=new Mirrors();
+  mirror.select(0,false,[1,4,8],[1,3]);
+  assert.equal(mirror.current,1);
+  mirror.advance(.31,false);
+  mirror.select(0,false,[1]);
+  assert.deepEqual([mirror.from,mirror.current,mirror.blend],[6,1,.5]);
+  mirror.advance(1,false);
+  mirror.select(0,false,[1]);
+  assert.equal(mirror.blend,1);
+});
+
+const flip=(group,name)=>{
+  const input=group.switches[group.names.indexOf(name)];
+  input.checked=!input.checked;
+  input.onchange();
+};
+
+test('Every scene, dance mode and mirror has a switch, and all are on at first',async()=>{
+  const app=await startApp();
+  const names=app.pickGroups.map(group=>plain(group.names));
+  assert.deepEqual(names.map(list=>list.length),[16,5,7]);
+  assert.deepEqual(names[1],['Solo','Mirrors','Pop','Trio','Haze']);
+  assert.deepEqual(names[2],['Left / right','Four-way','Triad','Lotus','Sixfold','Octagon','Tiles']);
+  for(const group of app.pickGroups) {
+    assert.ok(group.switches.every(input=>input.checked));
+    assert.deepEqual(plain(app.show[group.on]),plain(group.ids));
+    assert.equal(group.status.textContent,' · '+group.names.length+' of '+group.names.length);
+  }
+});
+
+test('Switches change later picks only, name the one or none case and leave choices by hand alone',async()=>{
+  const app=await startApp({saved:{'luma-warning-accepted':'yes'}});
+  const [scenes,dance,mirrors]=app.pickGroups, before=look(app);
+  const heads=()=>app.pickGroups.map(group=>group.status.textContent);
+  flip(scenes,'Silk');
+  flip(dance,'Pop');
+  flip(mirrors,'Sixfold');
+  assert.deepEqual(heads(),[' · 15 of 16',' · 4 of 5',' · 6 of 7']);
+  assert.deepEqual(look(app),before);
+  app.setPicks(scenes,scenes.names.filter(name=>name!=='Julia'));
+  app.setPicks(dance,dance.names.filter(name=>name!=='Pop'));
+  app.setPicks(mirrors,mirrors.names.filter(name=>name!=='Left / right'));
+  assert.deepEqual(heads(),[' · Stays on Julia',' · Only Pop',' · Stays on Left / right']);
+  for(const group of app.pickGroups) app.setPicks(group,[...group.names]);
+  assert.deepEqual(heads(),[' · Keeps the current scene',' · No dancers',' · No mirrors']);
+  assert.deepEqual(look(app),before);
+  app.scene(6);
+  app.setDanceMode(4);
+  app.chooseMirror(3);
+  assert.deepEqual([app.show.scene,app.show.danceMode || app.show.dancers,app.show.mirror.current],[6,4,4]);
+  app.fire('keydown',{key:'m'}); // An automatic pick.
+  assert.equal(app.show.mirror.current,9);
+  assert.equal(app.$('#mirror').textContent,'Auto');
+});
+
+// Runs the app's own frames at 120 beats a minute, half calm and half loud, and lists each new pick.
+function playApp(app,seconds) {
+  const {show,sound}=app, scenes=[], dance=[], mirrors=[];
+  let opacity=0;
+  app.hidePicture();
+  app.step??=0;
+  for(let i=0;i<seconds*50;i++) {
+    const step=app.step++, kick=step%25<6, loud=step%1600>=800;
+    const {scene,danceMode}=show, mirror=show.mirror.current;
+    sound.update=()=>step%25===0;
+    sound.levels=loud ? [kick ? .15 : .05,0,0,.025,.05,.05] : [kick ? .1 : .03,0,0,.02,0,0];
+    app.frames.pop()(step*20);
+    if(show.scene!==scene) scenes.push(show.scene);
+    if(show.danceMode && show.danceMode!==danceMode) dance.push(show.danceMode);
+    if(show.mirror.current!==mirror) mirrors.push(show.mirror.current);
+    opacity=Math.max(opacity,show.danceOpacity);
+  }
+  return {scenes,dance,mirrors,opacity};
+}
+
+test('While music plays, what was just switched off is never picked',async()=>{
+  const app=await startApp({saved:{'luma-warning-accepted':'yes'}});
+  const [scenes,dance,mirrors]=app.pickGroups;
+  playApp(app,20);
+  // Switch off exactly the scenes still waiting in this round.
+  const waiting=[...app.show.sceneBag.bag];
+  assert.ok(waiting.length>0 && waiting.length<15);
+  app.setPicks(scenes,scenes.names.filter((_,i)=>waiting.includes(i)));
+  app.setPicks(dance,['Mirrors','Pop','Haze']);
+  app.setPicks(mirrors,['Left / right','Four-way','Lotus','Sixfold','Octagon']);
+  const picks=playApp(app,300), seen=list=>[...new Set(list)].sort((a,b)=>a-b);
+  assert.deepEqual(seen(picks.scenes),[...scenes.names.keys()].filter(i=>!waiting.includes(i)));
+  assert.deepEqual(seen(picks.dance),[1,4]);
+  assert.deepEqual(seen(picks.mirrors),[4,8]);
+});
+
+test('A dance mode chosen by hand shows after Auto had none to pick',async()=>{
+  const app=await startApp({saved:{'luma-warning-accepted':'yes'}});
+  const dance=app.pickGroups[1];
+  assert.equal(playApp(app,20).opacity,1);
+  app.setPicks(dance,[...dance.names]);
+  playApp(app,20);
+  assert.equal(playApp(app,20).opacity,0);
+  assert.equal(app.show.rhythm.active,true);
+  app.setDanceMode(3);
+  assert.equal(playApp(app,10).opacity,1);
+});
+
+test('The switches are saved when the page is hidden and come back after a reload',async()=>{
+  const app=await startApp();
+  const [scenes,dance,mirrors]=app.pickGroups;
+  flip(scenes,'Hive');
+  flip(scenes,'Halo');
+  flip(dance,'Trio');
+  app.setPicks(mirrors,[...mirrors.names]);
+  flip(mirrors,'Lotus');
+  app.fire('visibilitychange');
+  assert.deepEqual(app.saved,{}); // The page is still visible.
+  app.document.hidden=true;
+  app.fire('visibilitychange');
+  const {scenesOff,danceOff,mirrorsOff}=settingsIn(app.saved);
+  assert.deepEqual([scenesOff,danceOff,mirrorsOff],[['Halo','Hive'],['Trio'],
+    ['Left / right','Four-way','Triad','Sixfold','Octagon','Tiles']]);
+  const later=await startApp({saved:app.saved});
+  assert.deepEqual(later.pickGroups.map(group=>plain(group.switches.map(input=>input.checked))),
+    app.pickGroups.map(group=>plain(group.switches.map(input=>input.checked))));
+  assert.deepEqual(plain([later.show.danceOn,later.show.mirrorsOn]),[[1,2,3,5],[5]]);
+  later.$('#reset').onclick();
+  assert.ok(later.pickGroups.every(group=>group.switches.every(input=>input.checked)));
+  assert.equal(later.show.scenesOn.length,16);
+  assert.deepEqual(later.saved,{});
+  assert.deepEqual(plain(later.settings.constructor.defaults.scenesOff),[]);
+});
+
+test('Damaged lists switch their own group on, and unknown names are dropped',async()=>{
+  for(const bad of [undefined,null,'Silk',7,{0:'Silk'}]) {
+    const app=await startApp({saved:stored({...custom,scenesOff:bad})});
+    assert.deepEqual(plain(app.settings.values),{...custom,scenesOff:[]});
+  }
+  const app=await startApp({saved:stored({danceOff:['Stage',3,null,'Haze','Off','Auto','Haze',['Pop']]})});
+  assert.deepEqual(plain(app.settings.values.danceOff),['Haze']);
+  flip(app.pickGroups[1],'Solo');
+  app.fire('pagehide');
+  assert.deepEqual(settingsIn(app.saved).danceOff,['Solo','Haze']);
+});
+
+test('A first scene or Sixfold that is off is replaced at the start, without a fade or a save',async()=>{
+  const all=(await startApp()).pickGroups.map(group=>plain(group.names));
+  const without=(list,...names)=>list.filter(name=>!names.includes(name));
+  for(let i=0;i<20;i++) {
+    const app=await startApp({saved:stored({scene:'Halo',scenesOff:without(all[0],'Rush','Laser'),
+      mirrorsOff:without(all[2],'Triad','Tiles')})});
+    assert.ok([2,13].includes(app.show.scene));
+    assert.ok([4,8].includes(app.show.mirror.current));
+    assert.deepEqual([app.show.progress,app.show.mirror.blend],[1,1]);
+    assert.equal(app.settings.values.scene,'Halo');
+  }
+  const none=await startApp({saved:stored({scene:'Halo',scenesOff:all[0],mirrorsOff:all[2]})});
+  assert.deepEqual([none.show.scene,none.show.mirror.current,none.show.mirror.mode],[1,9,0]);
+  const held=await startApp({saved:stored({scene:'Halo',scenesOff:['Halo'],shuffle:false})});
+  assert.equal(held.show.scene,1);
+});
+
+test('T opens and closes the panel, and arrow keys keep the scene while it is open',async()=>{
+  const app=await startApp({saved:{'luma-warning-accepted':'yes'}});
+  const focused=[];
+  app.$('#picks').focus=()=>focused.push(1);
+  app.fire('keydown',{key:'t'});
+  app.fire('keydown',{key:'ArrowRight'});
+  app.fire('keydown',{key:'ArrowLeft'});
+  assert.deepEqual([app.show.scene,focused.length],[0,1]);
+  app.fire('keydown',{key:'t'});
+  app.fire('keydown',{key:'ArrowRight'});
+  assert.deepEqual([app.show.scene,focused.length],[1,1]);
 });
 
 // Serves version.json to a page with build aaa1111. Set build or reply to change the answer.

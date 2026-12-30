@@ -85,8 +85,10 @@
       <button data-beats="16">16 beats</button>
       <button data-beats="32">32 beats</button>
     </div>
+    <button id="openPicks" data-menu="picks" title="Choose what shuffle and Auto may pick (T)" aria-controls="picks" aria-expanded="false">Shuffle and Auto picks<svg><path d="M9 6l6 6-6 6"/></svg></button>
     <small id="renderer">WebGPU</small>
   </section>
+  <section class="panel" id="picks" tabindex="-1" aria-labelledby="picks-title" hidden><h2 id="picks-title">Shuffle and Auto picks</h2></section>
 </nav>
 <dialog id="about" aria-labelledby="about-title">
   <form method="dialog"><button aria-label="Close About" autofocus><svg><path d="M6 6l12 12M6 18L18 6"/></svg></button></form>

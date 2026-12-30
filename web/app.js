@@ -14,7 +14,17 @@ for (let i=4;i<scenes.length;i++) {
 const paletteNames = Object.keys(palettes);
 const colorNames = ['Follow music','Shuffle',...paletteNames];
 const danceNames = ['Off','Solo','Mirrors','Pop','Trio','Haze','Auto'];
-const settings = new Settings({scene:scenes, palette:colorNames, dance:danceNames, mirror:Mirrors.names,
+// The groups of the picks panel. Each name is also the saved ID, and ids are its numbers in show.
+const pickGroups = [
+  {title:'Scenes', items:'scenes', off:'scenesOff', on:'scenesOn',
+    names:scenes, ids:[...scenes.keys()], one:'Stays on ', none:'Keeps the current scene'},
+  {title:'Dance', items:'dance modes', off:'danceOff', on:'danceOn',
+    names:danceNames.slice(1,-1), ids:[...danceNames.keys()].slice(1,-1), one:'Only ', none:'No dancers'},
+  {title:'Mirrors', items:'mirrors', off:'mirrorsOff', on:'mirrorsOn',
+    names:Mirrors.names.slice(1,-1), ids:Mirrors.auto, one:'Stays on ', none:'No mirrors'}
+];
+const settings = new Settings({...Object.fromEntries(pickGroups.map(group => [group.off,group.names])),
+  scene:scenes, palette:colorNames, dance:danceNames, mirror:Mirrors.names,
   shuffle:[true,false], beats:[8,16,32]});
 const show = Object.assign(new Sequence(scenes.length,Object.values(palettes)),{
   time:0,age:2,glow:1,motion:1,sensitivity:1,psychedelia:1,mirror:new Mirrors()
@@ -40,6 +50,7 @@ function openMenu(name='') {
   menu = menu === name ? '' : name;
   for (const panel of all('.panel')) panel.hidden = panel.id !== menu;
   for (const b of all('[data-menu]')) b.setAttribute('aria-expanded',b.dataset.menu === menu);
+  if (menu==='picks') $('#picks').focus();
   syncOffer();
   wake();
 }
@@ -228,25 +239,63 @@ function chooseMirror(mode) {
     $('#psychedelia').value = '100';
     $('#psychedelia').oninput();
   }
-  show.mirror.select(mode,show.paused);
+  show.mirror.select(mode,show.paused,show.mirrorsOn);
   $('#mirror').textContent = Mirrors.names[show.mirror.mode];
   settings.set('mirror',Mirrors.names[show.mirror.mode]);
 }
 $('#prevMirror').onclick = () => chooseMirror(show.mirror.mode-1);
 $('#nextMirror').onclick = () => chooseMirror(show.mirror.mode+1);
 $('#mirror').onclick = () => chooseMirror(0);
+
+// Changing the switches never changes what is on screen, only later picks.
+function syncPicks(group) {
+  const off = settings.values[group.off];
+  const on = group.names.filter(name => !off.includes(name));
+  show[group.on] = group.ids.filter((_,i) => !off.includes(group.names[i]));
+  if (group.on==='scenesOn') show.sceneBag = new Shuffle();
+  group.status.textContent = ' · '+(!on.length ? group.none : on.length===1 ? group.one+on[0] :
+    on.length+' of '+group.names.length);
+  group.switches.forEach((input,i) => input.checked = !off.includes(group.names[i]));
+}
+function setPicks(group,off) {
+  settings.set(group.off,off);
+  syncPicks(group);
+}
+for (const group of pickGroups) {
+  const add = (parent,tag,text='',attributes={}) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    for (const name in attributes) el.setAttribute(name,attributes[name]);
+    parent.appendChild(el);
+    return el;
+  };
+  const box = add($('#picks'),'div','',{role:'group','aria-label':group.title});
+  const head = add(box,'div','',{class:'pick-head'});
+  group.status = add(add(head,'h3',group.title),'span');
+  add(head,'button','All on',{'aria-label':'All '+group.items+' on'}).onclick = () => setPicks(group,[]);
+  add(head,'button','All off',{'aria-label':'All '+group.items+' off'}).onclick = () => setPicks(group,[...group.names]);
+  group.switches = group.names.map(name => {
+    const input = add(add(box,'label',name),'input','',{type:'checkbox',role:'switch'});
+    input.onchange = () => setPicks(group,group.names.filter((_,i) => !group.switches[i].checked));
+    return input;
+  });
+}
 function applySettings() {
   const {scene,palette,dance,mirror,shuffle:cycle,beats} = settings.values;
   const mode = Mirrors.names.indexOf(mirror);
   show.colorMode = palette==='Follow music' ? 'mood' : palette==='Shuffle' ? 'shuffle' : 'manual';
   show.mood.cooldown = 0;
-  show.sceneBag = new Shuffle();
   show.paletteBag = new Shuffle();
-  show.transition(scenes.indexOf(scene),paletteNames.indexOf(show.colorMode==='manual' ? palette : 'Tidal'));
+  pickGroups.forEach(syncPicks);
+  let first = scenes.indexOf(scene);
+  const on = show.scenesOn;
+  if (cycle && on.length && !on.includes(first)) first = on[Math.floor(Math.random()*on.length)];
+  show.transition(first,paletteNames.indexOf(show.colorMode==='manual' ? palette : 'Tidal'));
   for (const el of sliders) { el.value=settings.values[el.id]; el.oninput(); }
   setDanceMode(danceNames.indexOf(dance));
   show.mirror = new Mirrors();
   if (mode) show.mirror.select(mode,show.paused);
+  else if (!show.mirrorsOn.includes(show.mirror.current)) show.mirror.select(0,true,show.mirrorsOn);
   $('#mirror').textContent = mirror;
   shuffle(cycle,beats);
   updateSelections();
@@ -274,8 +323,8 @@ document.onfullscreenchange = () => {
 };
 const bars = Array.from({length:8},() => $('#meter').appendChild(document.createElement('i')));
 sound.changed = () => {
+  // Forget the old beat, but let the director fade the current dancers out.
   show.rhythm=new DanceRhythm();
-  show.director=new DanceDirector();
   if (sound.mode!=='idle') {
     show.dynamics=new Dynamics();
     show.mood=new Mood();
@@ -330,6 +379,7 @@ document.addEventListener('keydown',e => {
     return;
   }
   if (e.target.matches('input') && (e.key.startsWith('Arrow') || e.key===' ')) return;
+  if (menu==='picks' && e.key.startsWith('Arrow')) return;
   if (e.key===' ' && e.target.matches('button:focus-visible')) return;
   const key = e.key.toLowerCase();
   if (key === 'h') {
@@ -343,6 +393,7 @@ document.addEventListener('keydown',e => {
   const actions = {
     ' ': () => pause(!show.paused), arrowleft: () => scene(show.scene-1), arrowright: () => scene(show.scene+1),
     p: () => palette(show.palette+1), f: fullscreen, s: () => openMenu('settings'), d: () => openMenu('sources'),
+    t: () => openMenu('picks'),
     v: () => chooseDance(1),
     i: openAbout,
     m: () => chooseMirror(0),
@@ -373,7 +424,7 @@ function animate(now) {
       }
     }
     if (changed) updateSelections();
-    show.mirror.advance(dt,beat,show.holdMirrors);
+    show.mirror.advance(dt,beat,show.holdMirrors,show.mirrorsOn);
     show.age = beat ? 0 : show.age + dt;
     const d=show.dynamics;
     show.time += dt * show.motion * (.085+.63*d.intensity+show.sensitivity*

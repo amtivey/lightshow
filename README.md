@@ -18,7 +18,12 @@ Both versions default to **Follow music**. They estimate mood from sustained ene
 
 Press **S** for settings, **F** for fullscreen and **A** to toggle automatic scene changes. Run `node web.mjs --pack` to generate a standalone `Luma.html`.
 
-The web app remembers your adjustments, scene, palette and shuffle choices in this browser. **Adjustments → Reset** clears them and restores the defaults. Sound sources and playback are never saved. If the browser blocks storage, the app starts with the defaults every time.
+Press **T** or choose **Adjustments → Shuffle and Auto picks** to switch off scenes, dance modes and mirrors that you don’t want Luma to pick by itself. Everything is on at first, and you can still choose anything by hand. What is on screen stays until the next change.
+
+- **One on:** Luma goes to that scene or mirror and stays there. Dancers appear only in that mode.
+- **None on:** the current scene stays, and Auto shows no dancers or no mirrors.
+
+The web app remembers your adjustments, scene, palette, shuffle choices and these switches in this browser. **Adjustments → Reset** clears them and restores the defaults. Sound sources and playback are never saved. If the browser blocks storage, the app starts with the defaults every time.
 
 About shows the version and build of the web app, or **Development build** for an unstamped copy. When another build is published, an open page offers a refresh. It checks at the start, when you return to the tab and every 15 minutes, and never reloads by itself. **Later** hides the offer for that build until you close the tab. About keeps it.
 
@@ -26,7 +31,9 @@ Luma starts in **Auto** with **Dancers** at 50%. Press **V** or use **Adjustment
 
 Solo, Trio and Haze fade between colours in the active palette on audible beats. Solo’s echo follows the wash. In silence the fade finishes and the colour holds.
 
-**Dancers** controls screen time during rhythmic sections. At 0% you see patterns only. The default 50% gives roughly eight beats of dancers and eight of patterns. At 100% the dancers stay on while the beat holds. Moving the slider to a positive value from Off enables Auto. Bass drops can start a fresh phrase. Auto and manual modes both wait for three audible hits and fade out when the music gets quiet or the beat stops. The About portraits hold their poses during these breaks.
+**Dancers** controls screen time during rhythmic sections. At 0% you see patterns only. The default 50% gives roughly eight beats of dancers and eight of patterns. At 100% the dancers stay on while the beat holds. Moving the slider to a positive value from Off enables Auto. Bass drops can start a fresh phrase.
+
+Auto and hand-picked modes both wait for eight clearly audible hits on a steady 84–159 BPM beat. Fast hits can count at half speed (174 BPM becomes 87), but slow beats aren’t doubled. If the music stays quiet for 0.8 seconds, goes 2½ beats without a hit or loses its rhythm, the dancers fade back to patterns over 0.6 seconds. Switching audio sources also starts a fade. Your mode stays selected, ready for eight fresh hits. The About portraits hold their poses during these breaks.
 
 Solo, Haze and Pop shuffle through all three dancers on entry and morph between outlines every 16 detected beats. In Trio, the first big bass drop and every other one after it start an eight-beat group part. Rings contract while each dancer keeps her own moves in her own lane. On the eighth beat, the rings burst outward in a flare, and all three switch to new lanes in one step, without crossing. These changes also apply in Auto.
 
@@ -48,13 +55,15 @@ To regenerate the contours, install Python with `mediapipe opencv-contrib-python
 
 Install Visual Studio with the Desktop development with C++ workload and Windows SDK. Run `build.cmd`, then launch `Luma.exe`. The native version uses Direct3D 11 and WASAPI loopback to follow playback on the selected output devices.
 
+The Windows version remembers only the shuffle and Auto picks, for your Windows account. **Adjustments → Reset** switches everything on again.
+
 ## Publishing
 
-Send all work PRs to `dev`, the default branch, for human testing. `main` is live at [virtualarenas.com/lightshow](https://virtualarenas.com/lightshow/). Only Mat merges `dev` into `main`, with a merge commit, never a squash. See [hosting](docs/hosting.md) for setup and rollback.
+Send all work PRs to `dev`, the default branch, for human testing. `main` is live at [virtualarenas.com/lightshow](https://virtualarenas.com/lightshow/). Only Mat decides on a release: `node scripts/release.mjs` raises the version, adds the changes to [`CHANGELOG.md`](CHANGELOG.md), merges `dev` into `main` with a merge commit and publishes a GitHub release. He runs it himself, or Hermes runs it after he asks for that release in a chat and agrees to the plan. Kanban workers and scheduled jobs never release. See [release](docs/hosting.md#release), and [hosting](docs/hosting.md) for setup and rollback.
 
 `node web.mjs --pack` writes the two files to publish: `Luma.html`, as the site’s `index.html`, and then `version.json` next to it. Always publish both from the same build.
 
-- **Version:** to raise it, edit `app-version` in `web/index.html`. It is nowhere else.
+- **Version:** the release script raises it, in `app-version` in `web/index.html`, in `src/luma.rc` and in `CHANGELOG.md`.
 - **Build:** `--pack` puts the short commit in both files. It is `dev` with uncommitted changes in `web/` or `web.mjs`, in a copy without Git, and on the local server (`node web.mjs`).
 - **Cache headers:** the web server should send `Cache-Control: no-cache` with the page and `no-store` with `version.json`, as the local server does. Scripts and styles are inside the page, so they can’t be out of date by themselves. See [the nginx rules](docs/hosting.md#cache-headers).
 
@@ -62,6 +71,7 @@ Send all work PRs to `dev`, the default branch, for human testing. `main` is liv
 
 - `node --test tests/sequence.test.mjs` checks the web timing, dynamics, shuffle logic, saved settings and the refresh offer.
 - `node --test tests/version.test.mjs` checks the version and build in the page and `version.json`.
+- `node --test tests/release.test.mjs` checks the release script with local Git repos and a stand-in for `gh`.
 - `bash tests/dev-page.sh` checks the job that puts `dev` online for testing. See [hosting](docs/hosting.md).
 - `build.cmd test` checks native audio analysis and sequencing.
 - `build.cmd render` renders test frames offscreen.

@@ -3,20 +3,23 @@ class Settings {
   static key = 'luma.settings';
   static version = 1;
   static defaults = {sensitivity:100, motion:100, glow:100, psychedelia:100, dancerShare:50,
-    dance:'Auto', mirror:'Auto', scene:'Silk', palette:'Follow music', shuffle:true, beats:8};
+    dance:'Auto', mirror:'Auto', scene:'Silk', palette:'Follow music', shuffle:true, beats:8,
+    scenesOff:[], danceOff:[], mirrorsOff:[]};
   // Sliders are whole percentages from 0 to these limits.
   static limits = {sensitivity:200, motion:200, glow:200, psychedelia:200, dancerShare:100};
   values = {...Settings.defaults};
   pending = false;
 
-  // Choices lists the valid values of every setting without a limit.
+  // Choices lists the valid values, or list entries, of every setting without a limit.
   constructor(choices) {
     let saved;
     try { saved = JSON.parse(localStorage.getItem(Settings.key)); } catch {}
     if (saved?.version!==Settings.version) return;
     for (const key in this.values) {
       const value = saved[key], limit = Settings.limits[key];
-      if (limit ? Number.isInteger(value) && value>=0 && value<=limit : choices[key].includes(value))
+      if (Array.isArray(this.values[key])) {
+        if (Array.isArray(value)) this.values[key] = choices[key].filter(name => value.includes(name));
+      } else if (limit ? Number.isInteger(value) && value>=0 && value<=limit : choices[key].includes(value))
         this.values[key] = value;
     }
   }

@@ -138,7 +138,9 @@ Save what is **off**, by ID, one list per group. That way anything new is on.
 | Other settings after a restart | Saved | Not saved, as now. Only the switches are |
 | Touch | Two columns and larger cells on small screens | As a mouse click |
 | Tab after the last control | Leaves the panel | Goes back to the first |
-| Space after a mouse click on a switch | Flips it again, as **Shuffle scenes** does | Pauses |
+| Space after a mouse click on a switch, **All on** or **All off** | Flips or presses it again, as **Shuffle scenes** does | Pauses and closes the panel |
+| Space with nothing highlighted, **F** or **A** | The panel stays open | Closes the panel, as with every other Windows panel |
+| The window loses focus | The panel stays open | Closes the panel, as with every other Windows panel |
 | Reset | Closes Adjustments, as now | Keeps it open, as now |
 
 ## Where the code can go wrong

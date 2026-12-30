@@ -248,6 +248,7 @@ void Controls::toolbar(const Show& show, bool full) {
     }
     float bottom = y - 45;
     if (menu == adjust) settings(show,std::min(width-302,cx(377)-145),bottom);
+    if (menu == picks) picksPanel(show,left,bottom);
     if (menu != palette && menu != scene) return;
     bool colors = menu == palette;
     int n = colors ? paletteCount+2 : sceneCount;
@@ -274,8 +275,8 @@ void Controls::toolbar(const Show& show, bool full) {
 }
 
 void Controls::settings(const Show& show, float x, float bottom) {
-    float top = bottom - 448;
-    panel(x,top,290,448,19);
+    float top = bottom - 490;
+    panel(x,top,290,490,19);
     label(L"Adjustments",x+20,top+25,160,1);
     button(reset,x+211,top+11,63,30);
     label(L"Reset",x+211,top+25,63,0,accent,DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -295,6 +296,11 @@ void Controls::settings(const Show& show, float x, float bottom) {
         box(r.left,y-2,pos,4,2,accent);
         dot(r.left+pos,y,6.6f,white);
     }
+    button(picks,x+9,bottom-51,272,41);
+    label(L"Shuffle and Auto picks",x+20,bottom-31,220);
+    stroke(x+260,bottom-35,x+264,bottom-30.5f,accent,1.7f);
+    stroke(x+260,bottom-26,x+264,bottom-30.5f,accent,1.7f);
+    bottom -= 42;
     stroke(x+20,bottom-190,x+270,bottom-190,white,1,.11f);
     for (auto action : {mirror,dancers}) {
         float center = bottom-(action==mirror ? 164.5f : 122.5f);
@@ -306,20 +312,61 @@ void Controls::settings(const Show& show, float x, float bottom) {
             stroke(cx-dir*2,center+4,cx+dir*2,center-.5f,accent,1.7f);
         }
         button(action,x+140,center-16,100,32);
-        constexpr const wchar_t* modes[]{L"Off",L"Solo",L"Mirrors",L"Pop",L"Trio",L"Haze",L"Auto"};
-        label(action==mirror ? mirrors[show.mirror.mode] : modes[show.dancers],x+140,center,100,0,accent,DWRITE_TEXT_ALIGNMENT_CENTER);
+        label(action==mirror ? mirrors[show.mirror.mode] : danceNames[show.dancers],x+140,center,100,0,accent,DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     stroke(x+20,bottom-97,x+270,bottom-97,white,1,.11f);
     button(cycle,x+9,bottom-94,272,41);
     label(L"Shuffle scenes",x+20,bottom-74,207);
-    box(x+230,bottom-84,39,21,10.5f,show.cycle ? 0x9277f4 : 0x444455);
-    dot(x+(show.cycle ? 258 : 241),bottom-73.5f,7.5f,white);
+    toggle(x+230,bottom-73.5f,show.cycle);
     for (int i=0; i<3; ++i) {
         int beats = 8 << i;
         float left = x+15+87*i;
         bool selected = show.cycle && show.clock.interval == beats;
         button(cadence,left,bottom-48,84,33,beats,selected);
         label(std::to_wstring(beats)+L" beats",left,bottom-32,84,2,selected?accent:muted,DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+}
+void Controls::toggle(float x, float y, bool on) {
+    box(x,y-10.5f,39,21,10.5f,on ? 0x9277f4 : 0x444455);
+    dot(x+(on ? 28 : 11),y,7.5f,white);
+}
+static std::wstring picksStatus(int group, unsigned on) {
+    auto names = pickGroups[group].names;
+    if (!on) return std::array{L"Keeps the current scene",L"No dancers",L"No mirrors"}[group];
+    if (std::has_single_bit(on)) return std::wstring(group == dancePicks ? L"Only " : L"Stays on ")+names[std::countr_zero(on)];
+    return std::to_wstring(std::popcount(on))+L" of "+std::to_wstring(names.size());
+}
+void Controls::picksPanel(const Show& show, float x, float bottom) {
+    constexpr float row = 30, title = 34, cell = 149;
+    auto rows = [](const PickGroup& group) { return (int(group.names.size())+2)/3; };
+    float h = 42+12;
+    for (auto& group : pickGroups) h += title+row*rows(group);
+    float y = bottom-h;
+    panel(x,y,466,h,19);
+    label(L"Shuffle and Auto picks",x+20,y+24,300,1);
+    y += 42;
+    int index = 0;
+    auto control = [&](float left, float top, float w, float size) {
+        button(pick,left,top,w,size,index);
+        if (index++ == focus)
+            dc->DrawRoundedRectangle(RoundedRect(RectF(left+1,top+1,left+w-1,top+size-1),9,9),ink(0xbdaafa),2);
+    };
+    for (int g = 0; g < int(std::size(pickGroups)); ++g) {
+        auto& group = pickGroups[g];
+        label(std::wstring(group.title)+L" · "+picksStatus(g,show.picks[g]),x+20,y+17,300,2,muted);
+        for (int i : {0,1}) {
+            float left = x+332+62*i;
+            control(left,y+3,62,28);
+            label(i ? L"All off" : L"All on",left,y+16.5f,62,2,accent,DWRITE_TEXT_ALIGNMENT_CENTER);
+        }
+        y += title;
+        for (int i = 0; i < int(group.names.size()); ++i) {
+            float left = x+9+cell*(i%3), top = y+row*(i/3);
+            control(left,top,cell,row);
+            label(group.names[i],left+11,top+row/2-.5f,84);
+            toggle(left+cell-50,top+row/2,show.picks[g]>>i&1);
+        }
+        y += row*rows(group);
     }
 }
 void Controls::devices(const AudioState& audio) {

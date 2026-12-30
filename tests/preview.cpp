@@ -92,7 +92,7 @@ int preview() {
         }
         if (frame==4*fps) quiet=show.dynamics.intensity;
         if (frame>=3*fps && frame<6*fps) quietDancers=std::max(quietDancers,show.danceOpacity());
-        if (frame>=8*fps && frame<10*fps) returnDancers=std::max(returnDancers,show.danceOpacity());
+        if (frame>=8*fps && frame<14*fps) returnDancers=std::max(returnDancers,show.danceOpacity());
         if (frame>=8*fps && frame<8*fps+10) drop=std::max(drop,show.dynamics.burst);
         if ((frame<2*fps || frame>=8*fps) && frame % (fps/2) == 2 && show.signal.kick > .5f) ++synced;
         gfx.render(show);

@@ -18,6 +18,21 @@ void saveWarningAccepted() {
     DWORD value = 1;
     RegSetKeyValueW(HKEY_CURRENT_USER,settingsKey,acceptedValue,REG_DWORD,&value,sizeof(value));
 }
+// What shuffle and Auto may not pick, by name. A value that is missing or damaged means that everything is on.
+constexpr const wchar_t* offValues[]{L"ScenesOff",L"DanceOff",L"MirrorsOff"};
+unsigned loadPicks(int group) {
+    wchar_t list[1024]{};
+    DWORD size = sizeof(list);
+    if (RegGetValueW(HKEY_CURRENT_USER,settingsKey,offValues[group],RRF_RT_REG_MULTI_SZ,nullptr,list,&size) != ERROR_SUCCESS)
+        return everyPick(group);
+    return picksWithout(group,list);
+}
+void savePicks(int group, unsigned on) {
+    auto list = namesOff(group,on);
+    if (list.empty()) RegDeleteKeyValueW(HKEY_CURRENT_USER,settingsKey,offValues[group]);
+    else RegSetKeyValueW(HKEY_CURRENT_USER,settingsKey,offValues[group],REG_MULTI_SZ,
+                         list.c_str(),DWORD((list.size()+1)*sizeof(wchar_t)));
+}
 
 class App {
     HWND window{};
@@ -72,7 +87,7 @@ class App {
             show.advance(state.signal,dt);
             silence = state.signal.energy > .01f ? 0.f : silence + dt;
         }
-        ui.scale = std::min({GetDpiForWindow(window)/96.f,r.right/510.f,r.bottom/574.f});
+        ui.scale = std::min({GetDpiForWindow(window)/96.f,r.right/510.f,r.bottom/616.f});
         ui.idle += dt;
         bool passive = ui.idle > 3 && !ui.warning && !show.paused && ui.menu == none && drag.action == none;
         bool vanish = hidden || (passive && (full || (state.status == Status::listening && silence < 2)));
@@ -99,6 +114,10 @@ class App {
         *fields[drag.index] = roundf(v * 100) / 100;
         if (drag.index==4 && !show.dancers && show.dancerShare>0) activate(dancers,1);
     }
+    void setPicks(int group, unsigned on) {
+        show.setPicks(group,on);
+        savePicks(group,on);
+    }
     void activate(Action action, int index = 0) {
         auto prior = ui.menu;
         ui.menu = none;
@@ -113,11 +132,7 @@ class App {
             case selectDevice:
                 ui.pinned = index < 0 ? Output{} : ui.outputs.at(index);
                 audio.select(ui.pinned.id);
-                show.dynamics = {};
-                show.rhythm = {};
-                show.director = {};
-                show.mood = {};
-                show.clock.restart();
+                show.sourceChanged();
                 break;
             case footage: {
                 constexpr const wchar_t* videos[]{
@@ -127,14 +142,21 @@ class App {
                 ShellExecuteW(window,L"open",videos[index],nullptr,nullptr,SW_SHOWNORMAL);
                 break;
             }
-            case about: case device: case adjust: case palette: case scene:
+            case about: case device: case adjust: case palette: case scene: case picks:
                 if (action == device && prior != action) {
                     ui.outputs = Audio::devices();
                     ui.outputs.insert(ui.outputs.begin(),allOutputs);
                     ui.offset = 0;
                 }
+                ui.focus = -1;
                 if (prior != action) ui.menu = action;
                 break;
+            case pick: {
+                auto [group,item] = pickControl(index);
+                setPicks(group,item == allOn ? everyPick(group) : item == allOff ? 0 : show.picks[group]^(1u<<item));
+                ui.menu = prior;
+                break;
+            }
             case cycle:
                 show.clock.restart();
                 show.cycle = !show.cycle;
@@ -156,6 +178,7 @@ class App {
                 show.setPalette(followMusic);
                 show.clock = {};
                 show.cycle = true;
+                for (int group = 0; group < int(std::size(pickGroups)); ++group) setPicks(group,everyPick(group));
                 ui.menu = adjust;
                 break;
             case dancers: {
@@ -169,7 +192,7 @@ class App {
             }
             case mirror:
                 if (show.psychedelia == 0) show.psychedelia = 1;
-                show.mirror.select(index ? show.mirror.mode + index : 0, show.paused);
+                show.mirror.select(index ? show.mirror.mode + index : 0, show.paused, show.picks[mirrorPicks]);
                 ui.menu = prior;
                 break;
             case accept: ui.warning = false; saveWarningAccepted(); break;
@@ -187,11 +210,20 @@ class App {
             if (code == VK_RETURN) activate(accept);
             return;
         }
+        const bool choosing = ui.menu == picks, focused = choosing && ui.focus >= 0;
         switch (code) {
-            case VK_SPACE: activate(pause); break;
+            case VK_TAB: {
+                if (!choosing) break;
+                bool back = GetKeyState(VK_SHIFT) < 0;
+                if (!focused) ui.focus = back ? pickControls-1 : 0;
+                else ui.focus = (ui.focus+(back ? pickControls-1 : 1))%pickControls;
+                break;
+            }
+            case VK_RETURN: if (focused && pickControl(ui.focus).item < 0) activate(pick,ui.focus); break;
+            case VK_SPACE: focused ? activate(pick,ui.focus) : activate(pause); break;
             case 'F': case VK_F11: activate(fullscreen); break;
-            case VK_LEFT: activate(previous); break;
-            case VK_RIGHT: activate(next); break;
+            case VK_LEFT: if (!choosing) activate(previous); break;
+            case VK_RIGHT: if (!choosing) activate(next); break;
             case '1': case '2': case '3': case '4': activate(selectScene,int(code-'1')); break;
             case 'P': activate(selectPalette,(show.palette+1)%paletteCount); break;
             case 'V': activate(dancers,1); break;
@@ -199,6 +231,7 @@ class App {
             case 'M': activate(mirror); break;
             case 'K': show.psychedelia = show.psychedelia ? 0.f : 1.f; break;
             case 'S': activate(adjust); break;
+            case 'T': activate(picks); break;
             case 'D': activate(device); break;
             case 'A': activate(cycle); ui.menu = none; break;
             case 'H': ui.menu = none; hidden = !hidden; ui.idle = 0; break;
@@ -262,12 +295,14 @@ class App {
                     sliderMove();
                 }
                 pressed = hit.action;
+                ui.focus = -1;
                 activate(hit.action, hit.index);
                 return 0;
             }
             case WM_LBUTTONDBLCLK: {
                 pointer(lp);
                 auto hit = ui.at(ui.mx,ui.my);
+                ui.focus = -1;
                 // A double-click on Continue must not also go full screen.
                 if (hit.action == none && ui.menu == none && !ui.warning && pressed != accept) activate(fullscreen);
                 else activate(hit.action,hit.index);
@@ -300,7 +335,7 @@ class App {
             case WM_SETCURSOR:
                 if (LOWORD(lp) == HTCLIENT) { cursor(); return TRUE; }
                 break;
-            case WM_KEYDOWN: if (!(lp & (1LL<<30))) key(wp); return 0;
+            case WM_KEYDOWN: if (!(lp & (1LL<<30)) || wp == VK_TAB) key(wp); return 0;
             case WM_KILLFOCUS: ui.menu = none; return 0;
             case WM_DESTROY: PostQuitMessage(0); return 0;
         }
@@ -335,6 +370,8 @@ public:
         DwmSetWindowAttribute(window,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
         refreshInterval();
         audio.select();
+        for (int group = 0; group < int(std::size(pickGroups)); ++group) show.picks[group] = loadPicks(group);
+        show.start();
         ui.warning = !warningAccepted();
         frame();
         ShowWindow(window,SW_SHOW);
